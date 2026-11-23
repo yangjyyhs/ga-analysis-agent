@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# 憑證與環境變數：絕對不要提交
+.env
+*.json.key
+credentials/
+service-account*.json
+
+# 執行產物
+runs/
+evals/reports/
+sandbox/workspace/
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
