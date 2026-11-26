@@ -3,12 +3,19 @@
 進入對話模式，可以一直追問。
   /new    開一段新對話（舊的記憶會刪掉）
   /exit   離開
+  Ctrl+C  等待回答時按：取消這一題；輸入問題時按：離開
 
 這個檔案只負責「跟使用者溝通」：讀問題、印答案。
 真正的分析邏輯都在 agent.py。
 """
 
+import logging
+import time
+
 from ba_agent import preflight
+from ba_agent.terminal import LOG_FILE, Spinner, setup_logging
+
+log = logging.getLogger("ba_agent.cli")
 
 HELP = "輸入問題開始分析。/new 開新對話，/exit 離開。"
 
@@ -25,9 +32,12 @@ def main() -> None:
     # 檢查通過才載入 agent：載入時會建立 LLM 和圖，設定不完整的話會在這裡出錯
     from ba_agent import agent
 
+    spinner = Spinner()
+    setup_logging()  # 每一步的執行紀錄只寫進 LOG_FILE，終端機只顯示轉圈圈
+
     thread_id = agent.new_thread_id()
     print(HELP)
-    print(f"[對話 {thread_id}]")
+    log.info("開始對話 %s（執行紀錄寫在 %s）", thread_id, LOG_FILE)
 
     while True:
         try:
@@ -42,11 +52,32 @@ def main() -> None:
         if question == "/new":
             agent.clear(thread_id)
             thread_id = agent.new_thread_id()
-            print(f"[已清空，開始新對話 {thread_id}]")
+            log.info("清空記憶，開始新對話 %s", thread_id)
+            print("[已開始新對話]")
             continue
 
-        answer = agent.run(question, thread_id)
-        print(f"\nAgent：{answer}")
+        start = time.monotonic()
+        try:
+            with spinner:
+                answer = agent.run(question, thread_id)
+        except KeyboardInterrupt:
+            # 跑到一半按 Ctrl+C：只取消這一題，不離開程式
+            log.info("使用者取消了這一題")
+            print(f"[已取消這一題，跑了 {_duration(start)}]")
+            continue
+        except Exception:
+            # 例如 LLM 重試後還是失敗：完整錯誤寫進 log，聊天畫面只說一句話，對話繼續
+            log.exception("這一題失敗（原因和建議見上方的 ERROR；以下是完整錯誤追蹤）")
+            print(f"\nAgent（{_duration(start)}）：抱歉，這次沒有成功（詳細原因在 {LOG_FILE}），可以再問一次或稍後再試。")
+            continue
+
+        print(f"\nAgent（思考了 {_duration(start)}）：{answer}")
+
+
+def _duration(start: float) -> str:
+    """把經過的時間寫成「8 秒」或「2 分 15 秒」。"""
+    seconds = round(time.monotonic() - start)
+    return f"{seconds // 60} 分 {seconds % 60} 秒" if seconds >= 60 else f"{seconds} 秒"
 
 
 if __name__ == "__main__":

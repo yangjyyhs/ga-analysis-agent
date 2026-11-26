@@ -8,7 +8,9 @@ __main__.py（命令列）、之後的 API、MCP 都只呼叫這幾個函式，
 不用知道裡面是一張什麼樣的圖。
 """
 
+import logging
 import os
+import time
 import uuid
 
 from langchain_core.messages import HumanMessage
@@ -17,6 +19,8 @@ from langfuse.langchain import CallbackHandler
 from langgraph.checkpoint.memory import InMemorySaver
 
 from ba_agent.graph import build_graph
+
+log = logging.getLogger(__name__)
 
 # 記憶存在「這個程式的記憶體」裡：程式一結束就全部消失
 # （之後想重開程式還記得，可以換成存到檔案的 SqliteSaver）
@@ -35,7 +39,9 @@ def new_thread_id() -> str:
 
 def run(question: str, thread_id: str) -> str:
     """在 thread_id 這段對話裡問一個問題。同一個 thread_id 會記得之前的問答。"""
-    callbacks = [CallbackHandler()] if langfuse_enabled() else []
+    callbacks = [CallbackHandler()] if _langfuse_enabled() else []
+    log.debug("新問題（對話 %s）：%s", thread_id, question)
+    start = time.monotonic()
 
     final_state = graph.invoke(
         {"messages": [HumanMessage(question)]},  # 只放「新的」問題，舊的由 checkpointer 補上
@@ -49,6 +55,7 @@ def run(question: str, thread_id: str) -> str:
     if callbacks:
         get_client().flush()  # 把 trace 送出去
 
+    log.info("完成，總共 %.1f 秒", time.monotonic() - start)
     return final_state["messages"][-1].text
 
 

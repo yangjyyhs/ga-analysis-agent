@@ -16,15 +16,32 @@ from ba_agent import config  # noqa: F401 —— import 時會讀取 .env
 
 # 一定要有的設定。Langfuse 是選填，沒填只是不追蹤，所以不在這裡。
 REQUIRED_ENV = {
-    "ANTHROPIC_API_KEY": "到 https://console.anthropic.com 建立 API key",
-    "BA_AGENT_MODEL": "要用的 Claude 模型，例如 claude-sonnet-5-5",
+    "BA_AGENT_MODEL": "要用的模型名稱，要跟 BA_AGENT_PROVIDER 同一家",
     "GCP_PROJECT_ID": "你的 GCP 專案 ID（查詢費用算在這個專案）",
+}
+
+# 每一家 LLM 需要的金鑰，以及模型名稱的開頭（用來抓「供應商和模型對不上」）
+PROVIDERS = {
+    "anthropic": ("ANTHROPIC_API_KEY", "claude", "到 https://console.anthropic.com 建立 API key"),
+    "gemini": ("GOOGLE_API_KEY", "gemini", "到 https://aistudio.google.com 點 Get API key 建立"),
 }
 
 
 def check() -> list[str]:
     """回傳所有問題；空 list = 一切正常。"""
     problems = []
+
+    if config.PROVIDER not in PROVIDERS:
+        problems.append(f"BA_AGENT_PROVIDER 只能是 {' 或 '.join(PROVIDERS)}，目前是「{config.PROVIDER}」")
+    else:
+        key, model_prefix, hint = PROVIDERS[config.PROVIDER]
+        if not os.environ.get(key):
+            problems.append(f".env 缺少 {key}：{hint}")
+        if config.MODEL and not config.MODEL.startswith(model_prefix):
+            problems.append(
+                f"BA_AGENT_MODEL 是「{config.MODEL}」，但供應商是 {config.PROVIDER}，"
+                f"模型名稱應該是 {model_prefix} 開頭"
+            )
 
     for key, hint in REQUIRED_ENV.items():
         if not os.environ.get(key):

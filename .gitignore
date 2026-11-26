@@ -22,3 +22,6 @@ sandbox/workspace/
 .DS_Store
 .idea/
 .vscode/
+
+# 執行紀錄（terminal.py 寫的）
+logs/
