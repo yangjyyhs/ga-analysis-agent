@@ -11,10 +11,11 @@ V1 的成功標準：**流程正確、結果可驗證、答案能解釋。**
 | 元件 | 用途 |
 |---|---|
 | LangGraph | 流程控制：節點、分支、重試迴圈、Human-in-the-Loop、checkpointer |
-| LangChain | `ChatAnthropic`（模型為 `claude-sonnet-5-5`）、`@tool`、訊息型別 |
+| LangChain | 聊天模型（`ChatAnthropic` 或 `ChatGoogleGenerativeAI`，用 `.env` 的 `BA_AGENT_PROVIDER` 切換）、`@tool`、訊息型別 |
 | Langfuse | Tracing、成本追蹤、評分、測試集 |
 | BigQuery | 資料來源。開發時先用 Python client，M5 改成 MCP |
 | 測試資料 | `bigquery-public-data.ga4_obfuscated_sample_ecommerce` |
+| 前端 | 單一 HTML 檔的聊天視窗，透過 HTTP 和 Agent 溝通，可以產生 Dashboard（M7） |
 
 ## 3. 流程設計
 
@@ -64,7 +65,7 @@ State 欄位：`question`、`plan`、`sql`、`bytes_estimate`、`approved`、`re
 **F6. 指標定義檔**
 
 - 寫清楚每個指標怎麼算，例如新訪客、session、轉換率
-- 放在 Skill 的 reference 檔裡，規劃節點和寫 SQL 節點都會讀取
+- 放在 `src/ba_agent/skills/references/metrics.md`，規劃節點和寫 SQL 節點需要時才讀取（見第 6 節的漸進式揭露）
 
 **F7. 問題不清楚時先反問**
 
@@ -79,6 +80,27 @@ State 欄位：`question`、`plan`、`sql`、`bytes_estimate`、`approved`、`re
 - 掃描量（GB）
 - 做了哪些假設
 - 驗證結果
+
+### 前端功能（M7）
+
+**F11. 聊天視窗**
+
+- 一個 HTML 檔就能打開，不需要另外安裝或編譯前端專案
+- 透過 HTTP API 和 Agent 溝通，畫面上顯示「思考中」和經過的時間
+- F3 的 20GB 確認改成畫面上的按鈕：Agent 暫停時跳出「預估掃描 X GB，要執行嗎？」，按下同意才繼續
+
+**F12. LLM 產生 Dashboard**
+
+- LLM **不直接寫 HTML 或 CSS**，只輸出「圖表規格」（JSON）：圖表類型、要用哪些欄位、標題、說明
+- 前端用固定的圖表元件，把圖表規格和查詢結果畫成 Dashboard
+- 圖上的數字一定來自 SQL 的查詢結果，不是 LLM 自己寫的，這樣才能驗證
+- 這樣做的好處：不會執行 LLM 產生的程式碼（比較安全）、每張圖風格一致、換圖表函式庫時 prompt 不用改
+
+**F13. 使用者自訂風格**
+
+- 風格寫在一個主題檔裡（顏色、字體、圓角、圖表色盤、間距），由使用者自己定義
+- LLM 看不到也改不了主題檔；改了主題檔，所有 Dashboard 一起換風格
+- 聊天視窗和 Dashboard 共用同一份主題
 
 ### 加分功能（等測試集跑起來之後再做）
 
@@ -95,11 +117,37 @@ State 欄位：`question`、`plan`、`sql`、`bytes_estimate`、`approved`、`re
 
 ## 6. 分析 Skill（playbook）
 
-每種分析類型各寫一份 markdown，由規劃節點選擇要用哪一份：
+每種分析類型各寫一份 `SKILL.md`，由規劃節點選擇要用哪一份：
 
-- 漏斗分析（可以從現有的 ga-funnel 改寫）
+- 漏斗分析（可以從現有的 ga-funnel 改寫，要換成 GA4 範例資料集的表格和事件名稱）
 - 留存分析
 - 趨勢分析
+
+### 放在哪裡
+
+```
+src/ba_agent/skills/
+├── funnel/SKILL.md
+├── retention/SKILL.md
+├── trend/SKILL.md
+└── references/metrics.md   ← F6 指標定義，所有 skill 共用
+```
+
+放在套件裡面，因為 skill 是 Agent 執行時要讀的內容，跟 `prompts.py` 一樣屬於程式的一部分，部署時會一起帶走。
+每個 `SKILL.md` 開頭用 `name` 和 `description`（YAML frontmatter），格式沿用 Anthropic Agent Skills。
+
+### 漸進式揭露（progressive disclosure）
+
+不會把所有 skill 一次塞給 LLM，而是分三層、用到才讀：
+
+| 層 | 內容 | 什麼時候放進 prompt |
+|---|---|---|
+| 1 | 每個 skill 的 `name` + `description`（一兩行） | 規劃節點**每次都會看**，用來挑 skill |
+| 2 | 被選中的那份 `SKILL.md` 全文（步驟、SQL 範本、驗證方式） | 挑中之後，才放進寫 SQL 節點的 prompt |
+| 3 | `references/` 裡的檔案（指標定義、表格說明） | `SKILL.md` 裡寫了「需要時去讀哪個檔」，LLM 真的需要時才讀 |
+
+原因：skill 越多，全部放進 prompt 就越貴、越慢，LLM 也越容易搞混。
+第 1 層要寫好 `description`，因為規劃節點只靠它決定要用哪個 skill（跟 tool 的 docstring 是同一個道理）。
 
 ## 7. 開發里程碑
 
@@ -108,15 +156,16 @@ State 欄位：`question`、`plan`、`sql`、`bytes_estimate`、`approved`、`re
 | M1 | `ChatAnthropic` 搭配執行 SQL 的 tool，接上 Langfuse | F1 |
 | M2 | 改寫成 LangGraph，加入安全檢查、dry run 和 20GB 門檻 | F1、F3、F5 |
 | M3 | 加入驗證節點和重試迴圈，建立測試集 | F4 |
-| M4 | 加入規劃節點、Skill、指標定義和反問機制 | F6、F7 |
+| M4 | 加入規劃節點、Skill（含漸進式揭露的載入方式）、指標定義和反問機制 | F6、F7 |
 | M5 | 管理 history、回答附上依據、BQ 連線改成 MCP | F2、F8 |
 | M6 | 成本追蹤與 README | F9、F10 |
+| M7 | 前端聊天視窗、LLM 產生 Dashboard、自訂風格 | F11、F12、F13 |
 
 ## 8. V1 不做的項目
 
 - RAG（留給第二個 Agent，例如 VOC 分析）
 - 多個 Agent 協作
-- 前端介面（先用 LangGraph Studio 和 Langfuse 看執行過程）
+- 正式部署和多人登入（M7 的前端先在自己電腦上用）
 - 跨對話的長期記憶
 
 ## 9. 注意事項
@@ -138,6 +187,10 @@ State 欄位：`question`、`plan`、`sql`、`bytes_estimate`、`approved`、`re
 | 5 | SELECT 檢查用 `sqlglot` 解析，還是用 dry run 的 `statement_type` | M2 | |
 | 6 | 「查 schema」用程式還是 LLM；schema 說明檔放哪 | M4 | |
 | 7 | 驗證檢查依分析類型（playbook）決定 | M3 / M4 | |
+| 8 | 前端的後端 API：用 `langgraph dev` 內建的 API，還是自己用 FastAPI 包一層 | M7 | |
+| 9 | 圖表函式庫：ECharts、Vega-Lite 還是 Chart.js（影響「圖表規格」的格式） | M7 | |
+| 10 | 主題檔的格式：CSS 變數，還是 JSON 的 design tokens；使用者要先提供風格 | M7 | |
+| 11 | Dashboard 要不要能存檔或分享，還是只在聊天視窗裡看 | M7 | |
 | 8 | 測試集答案是表格時怎麼比對 | M3 | |
 | 9 | BigQuery 本機登入：`gcloud` 個人帳號，還是 service account | M1 | |
 | 10 | Langfuse 用雲端還是自架 | M1 | |
