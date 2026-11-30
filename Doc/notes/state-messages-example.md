@@ -172,7 +172,7 @@ Claude 可以一次要求呼叫多個工具（平行呼叫），所以 `tools_no
 在 Python 裡執行（會呼叫真的 Claude 和 BigQuery，需要 `.env` 裡有可用的 key）：
 
 ```python
-from ba_agent import agent
+from ga_analysis_agent import agent
 
 tid = agent.new_thread_id()
 agent.run("2021 年 1 月有幾筆購買？", tid)

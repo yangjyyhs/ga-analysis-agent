@@ -4,9 +4,7 @@ Agent 執行時讀取的分析做法。規格見 Doc/SPEC-v1.md 第 6 節，M4 �
 
 ```
 skills/
-├── funnel/SKILL.md       漏斗分析
-├── retention/SKILL.md    留存分析
-├── trend/SKILL.md        趨勢分析
+├── <skill 名稱>/SKILL.md  一個分析做法一個資料夾（目前還沒有，從簡單的開始加）
 └── references/metrics.md 指標定義，所有 skill 共用
 ```
 

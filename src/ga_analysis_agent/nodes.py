@@ -10,17 +10,18 @@ from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import SystemMessage, ToolMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.graph import END
+from langgraph.types import interrupt
 
-from ba_agent import config, errors
-from ba_agent.prompts import SYSTEM_PROMPT
-from ba_agent.state import State
-from ba_agent.tools import TOOLS
+from ga_analysis_agent import config, errors
+from ga_analysis_agent.prompts import SYSTEM_PROMPT
+from ga_analysis_agent.state import State
+from ga_analysis_agent.tools import TOOLS, estimate_bytes
 
 log = logging.getLogger(__name__)
 
 
 def _make_llm():
-    """依 .env 的 BA_AGENT_PROVIDER 選擇 LLM。
+    """依 .env 的 GA_AGENT_PROVIDER 選擇 LLM。
 
     換供應商只需要換這裡：兩者都是 LangChain 的聊天模型，
     回傳的都是 AIMessage、都支援 bind_tools，所以其他檔案完全不用改。
@@ -61,7 +62,7 @@ def _invoke_with_retry(messages):
                 log.error(
                     "呼叫 %s 失敗，放棄（第 %d/%d 次，%.0f 秒）\n"
                     "    錯誤類型：%s\n"
-                    "    原因：%s\n"
+                    "    原因：%s\n"Chatbot 大腦：了解 LangGraph / LangChain / Langfuse / Tool / MCP（Grill-me） 這一張下面是可以開task 的嗎 叫做Subissue
                     "    建議：%s\n"
                     "    原始訊息：%s",
                     config.MODEL, attempt, attempts, elapsed,
@@ -93,6 +94,70 @@ def llm_node(state: State) -> dict:
     return {"messages": [response]}  # add_messages 會把它接在對話紀錄後面
 
 
+# 會執行 SQL 的工具：要先過 check_cost 關卡（dry run 估算掃描量）才能執行。
+# 之後新增的工具預設不在這裡，直接去 tools 執行。
+SQL_TOOLS = {"run_sql"}
+
+
+def check_cost_node(state: State) -> dict:
+    """執行 SQL 之前的關卡：先用 dry run 估算掃描量，超過門檻就暫停問使用者。
+
+    這是「節點」不是「工具」：LLM 要執行 SQL 一定得經過這裡，沒辦法跳過（SPEC F3）。
+
+    - 沒超過門檻（或 SQL 有錯、dry run 失敗）→ 不回傳東西，交給 tools 節點照常執行
+      （SQL 有錯的話，run_sql 會把錯誤交給 LLM 修正）
+    - 超過門檻 → interrupt() 暫停整張圖，等使用者回答
+        * 同意 → 交給 tools 節點執行
+        * 不同意 → 直接幫每個工具呼叫回一則 ToolMessage 說明原因，回到 LLM 讓它改寫或說明
+
+    注意：使用者回答後，LangGraph 會「從頭重跑這個節點」，這次 interrupt() 直接回傳答案。
+    所以 dry run 會跑兩次；dry run 不收費，沒關係。
+    """
+    last = state["messages"][-1]
+    sql_calls = [c for c in last.tool_calls if c["name"] in SQL_TOOLS]
+
+    estimates = []
+    for call in sql_calls:
+        try:
+            estimates.append((call, estimate_bytes(call["args"]["sql"])))
+        except Exception as e:
+            log.info("dry run 失敗，交給 run_sql 回報錯誤給 LLM：%s", str(e)[:200])
+
+    total = sum(b for _, b in estimates)
+    threshold = config.APPROVAL_THRESHOLD_BYTES
+    log.info("dry run 預估掃描 %s（門檻 %s）", config.format_bytes(total), config.format_bytes(threshold))
+    if total <= threshold:
+        return {}
+
+    cost = total / config.TIB * config.BQ_PRICE_PER_TIB_USD
+    # 暫停：把要問的內容交出去；使用者回答後，interrupt() 會回傳那個答案
+    approved = interrupt({
+        "type": "approve_query",
+        "total_bytes": total,
+        "threshold_bytes": threshold,
+        "cost_usd": cost,
+        "free_tib_per_month": config.BQ_FREE_TIB_PER_MONTH,
+        "sql": [c["args"]["sql"] for c, _ in estimates],
+    })
+
+    if approved:
+        log.info("使用者同意執行（預估 %s，US$%.4f）", config.format_bytes(total), cost)
+        return {}
+
+    log.info("使用者不同意執行（預估 %s）", config.format_bytes(total))
+    reason = (
+        f"使用者不同意執行：這次查詢預估掃描 {config.format_bytes(total)}，超過 {config.format_bytes(threshold)} 的門檻。"
+        "請改寫成掃描量更小的查詢（例如縮短日期範圍、只選需要的欄位），或向使用者說明為什麼需要這麼大的掃描量。"
+    )
+    # 每個工具呼叫都要有對應的 ToolMessage，LLM API 才不會報錯
+    return {"messages": [ToolMessage(content=reason, tool_call_id=c["id"]) for c in last.tool_calls]}
+
+
+def after_check(state: State) -> str:
+    """check_cost 之後走哪裡：它回了 ToolMessage（使用者拒絕）就回 LLM，否則去執行工具。"""
+    return "llm" if isinstance(state["messages"][-1], ToolMessage) else "tools"
+
+
 def tools_node(state: State) -> dict:
     """執行 LLM 指定的工具，把結果包成 ToolMessage 回報給 LLM。"""
     last = state["messages"][-1]
@@ -106,6 +171,15 @@ def tools_node(state: State) -> dict:
 
 
 def route(state: State) -> str:
-    """唯一的判斷：LLM 剛剛有沒有要求用工具？"""
+    """LLM 回覆後要走哪裡（掛在 llm 的條件邊上，所以圖上是 3 條虛線，不是方格）：
+
+    - 沒有要用工具      → END，直接回答使用者
+    - 有用到 SQL 工具   → check_cost，先估算掃描量
+    - 其他工具          → tools，直接執行
+    """
     last = state["messages"][-1]
-    return "tools" if last.tool_calls else END
+    if not last.tool_calls:
+        return END
+    if any(c["name"] in SQL_TOOLS for c in last.tool_calls):
+        return "check_cost"
+    return "tools"

@@ -12,11 +12,11 @@ import os
 import google.auth
 from google.auth.exceptions import DefaultCredentialsError
 
-from ba_agent import config  # noqa: F401 —— import 時會讀取 .env
+from ga_analysis_agent import config  # noqa: F401 —— import 時會讀取 .env
 
 # 一定要有的設定。Langfuse 是選填，沒填只是不追蹤，所以不在這裡。
 REQUIRED_ENV = {
-    "BA_AGENT_MODEL": "要用的模型名稱，要跟 BA_AGENT_PROVIDER 同一家",
+    "GA_AGENT_MODEL": "要用的模型名稱，要跟 GA_AGENT_PROVIDER 同一家",
     "GCP_PROJECT_ID": "你的 GCP 專案 ID（查詢費用算在這個專案）",
 }
 
@@ -32,14 +32,14 @@ def check() -> list[str]:
     problems = []
 
     if config.PROVIDER not in PROVIDERS:
-        problems.append(f"BA_AGENT_PROVIDER 只能是 {' 或 '.join(PROVIDERS)}，目前是「{config.PROVIDER}」")
+        problems.append(f"GA_AGENT_PROVIDER 只能是 {' 或 '.join(PROVIDERS)}，目前是「{config.PROVIDER}」")
     else:
         key, model_prefix, hint = PROVIDERS[config.PROVIDER]
         if not os.environ.get(key):
             problems.append(f".env 缺少 {key}：{hint}")
         if config.MODEL and not config.MODEL.startswith(model_prefix):
             problems.append(
-                f"BA_AGENT_MODEL 是「{config.MODEL}」，但供應商是 {config.PROVIDER}，"
+                f"GA_AGENT_MODEL 是「{config.MODEL}」，但供應商是 {config.PROVIDER}，"
                 f"模型名稱應該是 {model_prefix} 開頭"
             )
 

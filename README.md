@@ -1,4 +1,4 @@
-# BA Agent
+# GA Analysis Agent
 
 用自然語言提問，Agent 自己查 GA4 資料、檢查結果、寫出分析結論。
 
@@ -23,7 +23,7 @@
 5. 開始對話：
 
    ```bash
-   uv run python -m ba_agent
+   uv run python -m ga_analysis_agent
    ```
 
 缺少設定時，程式一啟動就會列出還差什麼、要怎麼補。

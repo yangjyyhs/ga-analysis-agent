@@ -37,7 +37,7 @@ def explain(e: Exception) -> ErrorInfo:
     if code in (401, 403):
         return ErrorInfo(f"金鑰錯誤（{code}）", "API key 無效、過期，或沒有使用這個模型的權限", "檢查 .env 裡的 API key", False)
     if code == 404:
-        return ErrorInfo("模型不存在（404）", "模型名稱打錯，或這個模型不開放給你的帳號", "檢查 .env 的 BA_AGENT_MODEL", False)
+        return ErrorInfo("模型不存在（404）", "模型名稱打錯，或這個模型不開放給你的帳號", "檢查 .env 的 GA_AGENT_MODEL", False)
     if code == 400:
         return ErrorInfo("請求格式錯誤（400）", "送出去的內容有問題，通常是程式或參數不相容", "看下方完整錯誤訊息", False)
     if code == 429 and ("per day" in text.lower() or "perday" in text.lower()):
@@ -45,7 +45,7 @@ def explain(e: Exception) -> ErrorInfo:
         return ErrorInfo(
             "今天的免費額度用完了（429）",
             "這個模型今天的呼叫次數已達上限（額度是每個模型分開算的）",
-            "明天再用，或在 .env 換成另一個模型（BA_AGENT_MODEL）",
+            "明天再用，或在 .env 換成另一個模型（GA_AGENT_MODEL）",
             False,
         )
     if code == 429:

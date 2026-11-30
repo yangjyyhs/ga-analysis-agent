@@ -43,13 +43,13 @@ fi
 # 5. 最後用 preflight 檢查一次，告訴使用者還缺什麼
 echo
 if uv run python -c "
-from ba_agent import preflight
+from ga_analysis_agent import preflight
 problems = preflight.check()
 for p in problems:
     print(f'  - {p}')
 raise SystemExit(1 if problems else 0)
 "; then
-    echo "🎉 設定完成！開始使用：uv run python -m ba_agent"
+    echo "🎉 設定完成！開始使用：uv run python -m ga_analysis_agent"
 else
     echo
     echo "⚠️  還差上面這些，處理完再執行一次 ./scripts/setup.sh 確認"

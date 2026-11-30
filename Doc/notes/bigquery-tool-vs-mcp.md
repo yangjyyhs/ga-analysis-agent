@@ -41,7 +41,7 @@
 from google.cloud import bigquery
 from langchain_core.tools import tool
 
-from ba_agent import config
+from ga_analysis_agent import config
 
 
 @tool
@@ -68,7 +68,7 @@ TOOLS = [run_sql]
 # tools_mcp.py
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
-from ba_agent import config
+from ga_analysis_agent import config
 
 client = MultiServerMCPClient({
     "bigquery": {
@@ -122,7 +122,7 @@ async def load_tools():
 
 ```python
 import asyncio
-from ba_agent.tools_mcp import load_tools
+from ga_analysis_agent.tools_mcp import load_tools
 
 tools = asyncio.run(load_tools())
 for t in tools:
@@ -179,7 +179,7 @@ SPEC 的核心是「**執行 SQL 之前一定要經過安全檢查和 dry run**�
 | 動作 | 建議 | 原因 |
 |---|---|---|
 | **探索類**：列出表格、查 schema | 可以用 MCP | 只讀 metadata，風險低，省去自己寫的時間 |
-| **執行 SQL** | **繼續用自己的 node 或工具** | 必須經過安全檢查、dry run 和 20GB 門檻 |
+| **執行 SQL** | **繼續用自己的 node 或工具** | 必須經過安全檢查、dry run 和 2GB 門檻 |
 
 混合使用的寫法：
 

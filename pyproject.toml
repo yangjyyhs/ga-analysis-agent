@@ -1,5 +1,5 @@
 [project]
-name = "ba-agent"
+name = "ga-analysis-agent"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
@@ -19,4 +19,5 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "ipykernel>=7.4.0",
+    "langgraph-cli[inmem]>=0.4.44",
 ]

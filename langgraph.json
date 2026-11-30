@@ -1,7 +1,7 @@
 {
   "dependencies": ["."],
   "graphs": {
-    "ba_agent": "./src/ba_agent/graph.py:graph"
+    "ga_analysis_agent": "./src/ga_analysis_agent/graph.py:graph"
   },
   "env": ".env"
 }

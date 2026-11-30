@@ -25,3 +25,6 @@ sandbox/workspace/
 
 # 執行紀錄（terminal.py 寫的）
 logs/
+
+# LangGraph Studio（langgraph dev）的本機資料：對話紀錄、checkpoint
+.langgraph_api/

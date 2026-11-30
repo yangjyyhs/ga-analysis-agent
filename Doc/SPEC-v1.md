@@ -1,4 +1,4 @@
-# BA Agent V1 規格文件
+# GA Analysis Agent V1 規格文件
 
 ## 1. 專案目標
 
@@ -11,7 +11,7 @@ V1 的成功標準：**流程正確、結果可驗證、答案能解釋。**
 | 元件 | 用途 |
 |---|---|
 | LangGraph | 流程控制：節點、分支、重試迴圈、Human-in-the-Loop、checkpointer |
-| LangChain | 聊天模型（`ChatAnthropic` 或 `ChatGoogleGenerativeAI`，用 `.env` 的 `BA_AGENT_PROVIDER` 切換）、`@tool`、訊息型別 |
+| LangChain | 聊天模型（`ChatAnthropic` 或 `ChatGoogleGenerativeAI`，用 `.env` 的 `GA_AGENT_PROVIDER` 切換）、`@tool`、訊息型別 |
 | Langfuse | Tracing、成本追蹤、評分、測試集 |
 | BigQuery | 資料來源。開發時先用 Python client，M5 改成 MCP |
 | 測試資料 | `bigquery-public-data.ga4_obfuscated_sample_ecommerce` |
@@ -22,8 +22,8 @@ V1 的成功標準：**流程正確、結果可驗證、答案能解釋。**
 ```
 [規劃] → [需要反問?] ─是→ ⏸ 等使用者補充
             ↓ 否
-[查 schema] → [寫 SQL] → [安全檢查] → [dry run 估算] ─┬─ ≤20GB → [執行] → [驗證] ─┬─ 通過 → [總結]
-                ↑                                    └─ >20GB → ⏸ 等使用者同意 ─┘          │
+[查 schema] → [寫 SQL] → [安全檢查] → [dry run 估算] ─┬─ ≤2GB  → [執行] → [驗證] ─┬─ 通過 → [總結]
+                ↑                                    └─ >2GB  → ⏸ 等使用者同意 ─┘          │
                 └──────────────── 失敗（最多重試 3 次）──────────────────────────────────────┘
 ```
 
@@ -44,12 +44,12 @@ State 欄位：`question`、`plan`、`sql`、`bytes_estimate`、`approved`、`re
 - 清空：開新的 `thread_id` 就是全新對話，也要能從 checkpointer 刪除舊的 thread
 - 修剪：對話太長時用 `trim_messages` 或 `RemoveMessage` 移掉舊訊息，保留最近的內容
 
-**F3. 20GB Human-in-the-Loop**
+**F3. 2GB Human-in-the-Loop**
 
 - dry run 是一般的程式節點，不是 LLM 的 tool，所以每次都會經過、不能被跳過
-- 估算超過 20GB 時用 `interrupt()` 暫停，列出「這個 query 預估掃描 X GB，已超過 20GB」，使用者同意才執行
+- 估算超過 2GB 時用 `interrupt()` 暫停，列出「這個 query 預估掃描 X GB，已超過 2GB」，使用者同意才執行
 - 執行時再設定 `maximum_bytes_billed`，作為 BigQuery 端的最後防線
-- 測試時可以把門檻暫時調成 100MB，因為 GA4 範例資料集太小，觸發不到 20GB
+- 門檻定為 2GB：GA4 範例資料集全部只有 3.34 GB，2GB 永遠觸發不到
 
 **F4. 測試集**
 
@@ -65,7 +65,7 @@ State 欄位：`question`、`plan`、`sql`、`bytes_estimate`、`approved`、`re
 **F6. 指標定義檔**
 
 - 寫清楚每個指標怎麼算，例如新訪客、session、轉換率
-- 放在 `src/ba_agent/skills/references/metrics.md`，規劃節點和寫 SQL 節點需要時才讀取（見第 6 節的漸進式揭露）
+- 放在 `src/ga_analysis_agent/skills/references/metrics.md`，規劃節點和寫 SQL 節點需要時才讀取（見第 6 節的漸進式揭露）
 
 **F7. 問題不清楚時先反問**
 
@@ -87,7 +87,7 @@ State 欄位：`question`、`plan`、`sql`、`bytes_estimate`、`approved`、`re
 
 - 一個 HTML 檔就能打開，不需要另外安裝或編譯前端專案
 - 透過 HTTP API 和 Agent 溝通，畫面上顯示「思考中」和經過的時間
-- F3 的 20GB 確認改成畫面上的按鈕：Agent 暫停時跳出「預估掃描 X GB，要執行嗎？」，按下同意才繼續
+- F3 的 2GB 確認改成畫面上的按鈕：Agent 暫停時跳出「預估掃描 X GB，要執行嗎？」，按下同意才繼續
 
 **F12. LLM 產生 Dashboard**
 
@@ -126,7 +126,7 @@ State 欄位：`question`、`plan`、`sql`、`bytes_estimate`、`approved`、`re
 ### 放在哪裡
 
 ```
-src/ba_agent/skills/
+src/ga_analysis_agent/skills/
 ├── funnel/SKILL.md
 ├── retention/SKILL.md
 ├── trend/SKILL.md
@@ -154,7 +154,7 @@ src/ba_agent/skills/
 | 階段 | 內容 | 對應功能 |
 |---|---|---|
 | M1 | `ChatAnthropic` 搭配執行 SQL 的 tool，接上 Langfuse | F1 |
-| M2 | 改寫成 LangGraph，加入安全檢查、dry run 和 20GB 門檻 | F1、F3、F5 |
+| M2 | 改寫成 LangGraph，加入安全檢查、dry run 和 2GB 門檻 | F1、F3、F5 |
 | M3 | 加入驗證節點和重試迴圈，建立測試集 | F4 |
 | M4 | 加入規劃節點、Skill（含漸進式揭露的載入方式）、指標定義和反問機制 | F6、F7 |
 | M5 | 管理 history、回答附上依據、BQ 連線改成 MCP | F2、F8 |
@@ -172,7 +172,7 @@ src/ba_agent/skills/
 
 - `claude-sonnet-5-5` 不支援強制 `tool_choice`，而 LangChain 的 `with_structured_output` 預設會用這種方式，會直接回 400。需要結構化輸出時改用 `method="json_schema"`，實作時再確認一下裝的 `langchain-anthropic` 版本有沒有支援
 - 舊教學裡的 `AgentExecutor` 和 Chain 可以跳過，流程控制都交給 LangGraph
-- dry run 不收費，所以拿大表來測試 20GB 門檻也很安全
+- dry run 不收費，所以拿大表來測試 2GB 門檻也很安全
 
 ---
 
@@ -182,8 +182,8 @@ src/ba_agent/skills/
 |---|---|---|---|
 | 1 | `interrupt()` 需要 checkpointer，M2 就要先接 `InMemorySaver` | M2 | |
 | 2 | State 是否加上 `messages`、`error`、`skill`、`clarification` | M2 / M4 | |
-| 3 | 安全檢查沒過、使用者拒絕 >20GB、SQL 執行報錯、重試用完，各走哪條路 | M2 / M3 | |
-| 4 | 使用者同意 >20GB 後，`maximum_bytes_billed` 要設多少 | M2 | |
+| 3 | 安全檢查沒過、使用者拒絕 >2GB、SQL 執行報錯、重試用完，各走哪條路 | M2 / M3 | |
+| 4 | 使用者同意 >2GB 後，`maximum_bytes_billed` 要設多少 | M2 | |
 | 5 | SELECT 檢查用 `sqlglot` 解析，還是用 dry run 的 `statement_type` | M2 | |
 | 6 | 「查 schema」用程式還是 LLM；schema 說明檔放哪 | M4 | |
 | 7 | 驗證檢查依分析類型（playbook）決定 | M3 / M4 | |

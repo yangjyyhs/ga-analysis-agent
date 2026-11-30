@@ -12,13 +12,15 @@ import logging
 import os
 import time
 import uuid
+from collections.abc import Callable
 
 from langchain_core.messages import HumanMessage
 from langfuse import get_client
 from langfuse.langchain import CallbackHandler
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 
-from ba_agent.graph import build_graph
+from ga_analysis_agent.graph import build_graph
 
 log = logging.getLogger(__name__)
 
@@ -37,26 +39,37 @@ def new_thread_id() -> str:
     return uuid.uuid4().hex[:8]
 
 
-def run(question: str, thread_id: str) -> str:
-    """在 thread_id 這段對話裡問一個問題。同一個 thread_id 會記得之前的問答。"""
+def run(question: str, thread_id: str, approve: Callable[[dict], bool] | None = None) -> str:
+    """在 thread_id 這段對話裡問一個問題。同一個 thread_id 會記得之前的問答。
+
+    approve：圖在中途暫停（interrupt）、需要使用者決定時呼叫，例如查詢超過 2GB。
+             會收到要問的內容（dict），回傳 True = 同意、False = 不同意。
+             沒給的話一律當作不同意，比較安全。
+    """
     callbacks = [CallbackHandler()] if _langfuse_enabled() else []
+    config = {
+        "configurable": {"thread_id": thread_id},  # checkpointer 靠這個找到是哪段對話
+        "callbacks": callbacks,
+        "metadata": {"langfuse_session_id": thread_id},  # Langfuse 會把同一段對話的 trace 歸在一起
+    }
     log.debug("新問題（對話 %s）：%s", thread_id, question)
     start = time.monotonic()
 
-    final_state = graph.invoke(
-        {"messages": [HumanMessage(question)]},  # 只放「新的」問題，舊的由 checkpointer 補上
-        config={
-            "configurable": {"thread_id": thread_id},  # checkpointer 靠這個找到是哪段對話
-            "callbacks": callbacks,
-            "metadata": {"langfuse_session_id": thread_id},  # Langfuse 會把同一段對話的 trace 歸在一起
-        },
-    )
+    # 只放「新的」問題，舊的由 checkpointer 補上
+    result = graph.invoke({"messages": [HumanMessage(question)]}, config=config)
+
+    # 圖暫停了（某個節點呼叫了 interrupt()）：問使用者，再用 Command(resume=答案) 從暫停的地方接著跑
+    while result.get("__interrupt__"):
+        request = result["__interrupt__"][0].value
+        answer = approve(request) if approve else False
+        log.debug("暫停詢問：%s → 使用者回答：%s", request.get("type"), answer)
+        result = graph.invoke(Command(resume=answer), config=config)
 
     if callbacks:
         get_client().flush()  # 把 trace 送出去
 
     log.info("完成，總共 %.1f 秒", time.monotonic() - start)
-    return final_state["messages"][-1].text
+    return result["messages"][-1].text
 
 
 def clear(thread_id: str) -> None:

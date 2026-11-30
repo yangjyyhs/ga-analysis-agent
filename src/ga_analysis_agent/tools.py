@@ -11,7 +11,7 @@ import time
 from google.cloud import bigquery
 from langchain_core.tools import tool
 
-from ba_agent import config
+from ga_analysis_agent import config
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +37,17 @@ def run_sql(sql: str) -> str:
 
     lines = [str(dict(row)) for _, row in zip(range(config.ROW_LIMIT), rows)]
     return f"共 {rows.total_rows} 筆，前 {len(lines)} 筆：\n" + "\n".join(lines)
+
+
+def estimate_bytes(sql: str) -> int:
+    """用 dry run 估算這條 SQL 會掃描多少 bytes。
+
+    dry run 只檢查 SQL、算出掃描量，不會真的執行，也不收費。
+    SQL 有錯時會丟出例外（交給呼叫的人決定怎麼處理）。
+    """
+    client = bigquery.Client(project=config.GCP_PROJECT_ID)
+    job_config = bigquery.QueryJobConfig(dry_run=True, use_query_cache=False)
+    return client.query(sql, job_config=job_config).total_bytes_processed or 0
 
 
 TOOLS = [run_sql]

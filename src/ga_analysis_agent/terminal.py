@@ -1,7 +1,7 @@
 """命令列的顯示：轉圈圈 + 執行紀錄（log）。
 
 - Spinner：等待回答時，在同一行轉圈圈並顯示經過秒數，讓使用者知道還在跑
-- setup_logging：每一步在做什麼（呼叫 LLM、重試、執行 SQL…）只寫進 logs/ba-agent.log，
+- setup_logging：每一步在做什麼（呼叫 LLM、重試、執行 SQL…）只寫進 logs/ga-analysis-agent.log，
   不印在終端機，畫面保持乾淨；想知道細節時再打開檔案看
 
 其他檔案（agent.py、nodes.py、tools.py）只管用 logging 寫 log，不用知道 log 最後寫到哪裡。
@@ -12,9 +12,11 @@ import logging
 import sys
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
-LOG_FILE = Path("logs/ba-agent.log")
+LOG_FILE = Path("logs/ga-analysis-agent.log")
 
 
 class Spinner:
@@ -30,18 +32,33 @@ class Spinner:
         self._start = 0.0
 
     def __enter__(self) -> "Spinner":
-        self._stop.clear()
         self._start = time.monotonic()
-        # 轉圈圈在另一個執行緒跑，主程式照常等 agent 的結果
-        self._thread = threading.Thread(target=self._spin, daemon=True)
-        self._thread.start()
+        self._start_thread()
         return self
 
     def __exit__(self, *exc) -> None:
         # 不管成功、出錯或 Ctrl+C 都會執行：停止轉圈並清掉那一行
-        self._stop.set()
+        self._stop_thread()
+
+    @contextmanager
+    def paused(self) -> Iterator[None]:
+        """暫時停止轉圈（例如要問使用者問題），with 區塊結束後接著轉，秒數繼續累計。"""
+        self._stop_thread()
+        try:
+            yield
+        finally:
+            self._start_thread()
+
+    def _start_thread(self) -> None:
+        self._stop.clear()  # 放下旗子：上一次停止時舉起來了
+        # 轉圈圈在另一個執行緒跑，主程式照常等 agent 的結果
+        self._thread = threading.Thread(target=self._spin, daemon=True)
+        self._thread.start()
+
+    def _stop_thread(self) -> None:
+        self._stop.set()  # 舉起旗子：叫轉圈圈的執行緒停下來
         if self._thread:
-            self._thread.join()
+            self._thread.join()  # 等它真的停了
         with self._lock:
             self._clear_line()
 
@@ -63,8 +80,8 @@ class Spinner:
 
 
 def setup_logging() -> None:
-    """ba_agent 的 log 全部寫進 LOG_FILE；其他套件的 log 不寫，避免檔案被洗版。"""
-    logger = logging.getLogger("ba_agent")
+    """ga_analysis_agent 的 log 全部寫進 LOG_FILE；其他套件的 log 不寫，避免檔案被洗版。"""
+    logger = logging.getLogger("ga_analysis_agent")
     logger.setLevel(logging.DEBUG)
     logger.propagate = False  # 不往上傳給 Python 預設的 handler，所以不會出現在終端機
 
