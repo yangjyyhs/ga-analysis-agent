@@ -5,12 +5,13 @@
 
 import logging
 import time
+from typing import Literal
 
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import SystemMessage, ToolMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.graph import END
-from langgraph.types import interrupt
+from langgraph.types import Command, interrupt
 
 from ga_analysis_agent import config, errors
 from ga_analysis_agent.prompts import SYSTEM_PROMPT
@@ -62,7 +63,7 @@ def _invoke_with_retry(messages):
                 log.error(
                     "呼叫 %s 失敗，放棄（第 %d/%d 次，%.0f 秒）\n"
                     "    錯誤類型：%s\n"
-                    "    原因：%s\n"Chatbot 大腦：了解 LangGraph / LangChain / Langfuse / Tool / MCP（Grill-me） 這一張下面是可以開task 的嗎 叫做Subissue
+                    "    原因：%s\n"
                     "    建議：%s\n"
                     "    原始訊息：%s",
                     config.MODEL, attempt, attempts, elapsed,
@@ -99,16 +100,19 @@ def llm_node(state: State) -> dict:
 SQL_TOOLS = {"run_sql"}
 
 
-def check_cost_node(state: State) -> dict:
+def check_cost_node(state: State) -> Command[Literal["tools", "llm"]]:
     """執行 SQL 之前的關卡：先用 dry run 估算掃描量，超過門檻就暫停問使用者。
 
     這是「節點」不是「工具」：LLM 要執行 SQL 一定得經過這裡，沒辦法跳過（SPEC F3）。
 
-    - 沒超過門檻（或 SQL 有錯、dry run 失敗）→ 不回傳東西，交給 tools 節點照常執行
+    回傳 Command：同時決定「要不要更新 State」和「下一步去哪」，所以不需要另外的 route 函式。
+    回傳型別的 Literal["tools", "llm"] 一定要寫：LangGraph 和 Studio 靠它知道可能去哪些 node、畫出虛線。
+
+    - 沒超過門檻（或 SQL 有錯、dry run 失敗）→ 去 tools 照常執行
       （SQL 有錯的話，run_sql 會把錯誤交給 LLM 修正）
     - 超過門檻 → interrupt() 暫停整張圖，等使用者回答
-        * 同意 → 交給 tools 節點執行
-        * 不同意 → 直接幫每個工具呼叫回一則 ToolMessage 說明原因，回到 LLM 讓它改寫或說明
+        * 同意 → 去 tools 執行
+        * 不同意 → 幫每個工具呼叫加一則 ToolMessage 說明原因，回到 llm 讓它改寫或說明
 
     注意：使用者回答後，LangGraph 會「從頭重跑這個節點」，這次 interrupt() 直接回傳答案。
     所以 dry run 會跑兩次；dry run 不收費，沒關係。
@@ -127,7 +131,7 @@ def check_cost_node(state: State) -> dict:
     threshold = config.APPROVAL_THRESHOLD_BYTES
     log.info("dry run 預估掃描 %s（門檻 %s）", config.format_bytes(total), config.format_bytes(threshold))
     if total <= threshold:
-        return {}
+        return Command(goto="tools")  # 不更新 State，直接去執行
 
     cost = total / config.TIB * config.BQ_PRICE_PER_TIB_USD
     # 暫停：把要問的內容交出去；使用者回答後，interrupt() 會回傳那個答案
@@ -142,7 +146,7 @@ def check_cost_node(state: State) -> dict:
 
     if approved:
         log.info("使用者同意執行（預估 %s，US$%.4f）", config.format_bytes(total), cost)
-        return {}
+        return Command(goto="tools")
 
     log.info("使用者不同意執行（預估 %s）", config.format_bytes(total))
     reason = (
@@ -150,12 +154,10 @@ def check_cost_node(state: State) -> dict:
         "請改寫成掃描量更小的查詢（例如縮短日期範圍、只選需要的欄位），或向使用者說明為什麼需要這麼大的掃描量。"
     )
     # 每個工具呼叫都要有對應的 ToolMessage，LLM API 才不會報錯
-    return {"messages": [ToolMessage(content=reason, tool_call_id=c["id"]) for c in last.tool_calls]}
-
-
-def after_check(state: State) -> str:
-    """check_cost 之後走哪裡：它回了 ToolMessage（使用者拒絕）就回 LLM，否則去執行工具。"""
-    return "llm" if isinstance(state["messages"][-1], ToolMessage) else "tools"
+    return Command(
+        update={"messages": [ToolMessage(content=reason, tool_call_id=c["id"]) for c in last.tool_calls]},
+        goto="llm",  # 更新 State 的同時，決定回到 llm
+    )
 
 
 def tools_node(state: State) -> dict:
@@ -182,4 +184,4 @@ def route(state: State) -> str:
         return END
     if any(c["name"] in SQL_TOOLS for c in last.tool_calls):
         return "check_cost"
-    return "tools"
+    return "tools" 
