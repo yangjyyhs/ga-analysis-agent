@@ -32,7 +32,7 @@
 - **讀**：第 1 章 1.2.5（三層護欄）、第 4 章 4.6（執行工具的安全）
 - **做什麼**
   - 資料層：建立只有 `BigQuery Data Viewer` + `Job User` 的服務帳號
-  - 執行層：只允許 SELECT；設定 `maximum_bytes_billed`；查 `events_*` 必須帶 `_TABLE_SUFFIX`
+  - 執行層：只允許 SELECT；查 `events_*` 必須帶 `_TABLE_SUFFIX`
   - 工具結果截斷：只回傳前 N 筆和總筆數
   - 錯誤訊息寫成 LLM 看得懂的樣子，讓它自己修正
   - 為護欄寫單元測試

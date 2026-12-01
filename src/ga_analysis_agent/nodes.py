@@ -5,18 +5,17 @@
 
 import logging
 import time
-from typing import Literal
 
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import SystemMessage, ToolMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.graph import END
-from langgraph.types import Command, interrupt
+from langgraph.types import interrupt
 
 from ga_analysis_agent import config, errors
 from ga_analysis_agent.prompts import SYSTEM_PROMPT
 from ga_analysis_agent.state import State
-from ga_analysis_agent.tools import TOOLS, estimate_bytes
+from ga_analysis_agent.tools import TOOLS, dry_run
 
 log = logging.getLogger(__name__)
 
@@ -100,19 +99,44 @@ def llm_node(state: State) -> dict:
 SQL_TOOLS = {"run_sql"}
 
 
-def check_cost_node(state: State) -> Command[Literal["tools", "llm"]]:
-    """執行 SQL 之前的關卡：先用 dry run 估算掃描量，超過門檻就暫停問使用者。
+def _bq_error_reason(e: Exception) -> str:
+    """BigQuery 錯誤只留「原因」那一句，例如 "Unrecognized name: usr at [1:8]"。
+
+    str(e) 會帶著 API 網址、專案 ID、Job ID，LLM 不好讀，也沒必要把專案 ID 送給 LLM。
+    """
+    errors = getattr(e, "errors", None) or []
+    if errors and isinstance(errors[0], dict) and errors[0].get("message"):
+        return errors[0]["message"]
+    return str(e)
+
+
+def _reply_to_all(last, replies: dict[str, str], default: str) -> list[ToolMessage]:
+    """幫 LLM 的每一個工具呼叫都回一則 ToolMessage（LLM API 規定一個都不能少）。
+
+    replies：{tool_call_id: 要回的內容}；沒有在裡面的呼叫，回 default。
+    """
+    return [
+        ToolMessage(content=replies.get(c["id"], default), tool_call_id=c["id"])
+        for c in last.tool_calls
+    ]
+
+
+def check_cost_node(state: State) -> dict:
+    """執行 SQL 之前的關卡：先用 dry run 檢查每一條 SQL，再看掃描量要不要問使用者。
 
     這是「節點」不是「工具」：LLM 要執行 SQL 一定得經過這裡，沒辦法跳過（SPEC F3）。
 
-    回傳 Command：同時決定「要不要更新 State」和「下一步去哪」，所以不需要另外的 route 函式。
-    回傳型別的 Literal["tools", "llm"] 一定要寫：LangGraph 和 Studio 靠它知道可能去哪些 node、畫出虛線。
+    每個出口都會寫入 State 的 cost_check，記錄這次的檢查結果（在 Langfuse / Studio 看得到）。
+    下一步去哪由 after_check 決定：
+    - 只寫 cost_check（沒加訊息）→ 最後一則還是 LLM 的工具呼叫 → after_check 送去 tools 執行
+    - 回傳 ToolMessage（擋下或使用者拒絕）→ after_check 送回 llm
 
-    - 沒超過門檻（或 SQL 有錯、dry run 失敗）→ 去 tools 照常執行
-      （SQL 有錯的話，run_sql 會把錯誤交給 LLM 修正）
-    - 超過門檻 → interrupt() 暫停整張圖，等使用者回答
-        * 同意 → 去 tools 執行
-        * 不同意 → 幫每個工具呼叫加一則 ToolMessage 說明原因，回到 llm 讓它改寫或說明
+    只有「dry run 成功」而且「是 SELECT」的 SQL 才會被執行：
+    1. dry run 失敗（SQL 寫錯、沒有權限…）→ 回 ToolMessage：錯誤原因，讓 llm 修正
+    2. 不是 SELECT（DELETE、多條語句…）→ 回 ToolMessage：只能 SELECT
+    3. 都是 SELECT → 看掃描量
+       - 沒超過門檻 → 照常執行
+       - 超過門檻 → interrupt() 暫停問使用者：同意 → 執行；不同意 → 回 ToolMessage 讓 llm 改寫或說明
 
     注意：使用者回答後，LangGraph 會「從頭重跑這個節點」，這次 interrupt() 直接回傳答案。
     所以 dry run 會跑兩次；dry run 不收費，沒關係。
@@ -120,18 +144,41 @@ def check_cost_node(state: State) -> Command[Literal["tools", "llm"]]:
     last = state["messages"][-1]
     sql_calls = [c for c in last.tool_calls if c["name"] in SQL_TOOLS]
 
-    estimates = []
+    # --- 第 1、2 關：每條 SQL 都要 dry run 成功，而且是 SELECT ---
+    problems = {}  # {tool_call_id: 回給 LLM 的說明}
+    estimates = []  # [(工具呼叫, 預估 bytes)]
     for call in sql_calls:
         try:
-            estimates.append((call, estimate_bytes(call["args"]["sql"])))
+            nbytes, statement_type = dry_run(call["args"]["sql"])
         except Exception as e:
-            log.info("dry run 失敗，交給 run_sql 回報錯誤給 LLM：%s", str(e)[:200])
+            reason = _bq_error_reason(e)
+            log.info("dry run 失敗，不執行，錯誤交給 LLM 修正：%s", reason[:200])
+            problems[call["id"]] = f"SQL 檢查失敗，沒有執行：{reason[:500]}\n請修正後再試（只能執行 SELECT 查詢）。"
+            continue
+        if statement_type != "SELECT":
+            log.warning("擋下非 SELECT 的 SQL（%s）：%s", statement_type, call["args"]["sql"][:200])
+            problems[call["id"]] = (
+                f"已擋下：只能執行單一條 SELECT 查詢，這條 SQL 的類型是 {statement_type}。"
+                "不能修改或刪除資料，也不能一次送多條語句。請改寫成一條 SELECT，或向使用者說明無法執行。"
+            )
+            continue
+        estimates.append((call, nbytes))
 
+    if problems:
+        default = "沒有執行：同一批的其他 SQL 沒通過檢查，請一起修正後再送出。"
+        return {
+            "messages": _reply_to_all(last, problems, default),
+            "cost_check": {"result": "blocked", "reasons": list(problems.values())},
+        }
+
+    # --- 第 3 關：掃描量 ---
     total = sum(b for _, b in estimates)
     threshold = config.APPROVAL_THRESHOLD_BYTES
     log.info("dry run 預估掃描 %s（門檻 %s）", config.format_bytes(total), config.format_bytes(threshold))
+    summary = {"estimated": config.format_bytes(total), "threshold": config.format_bytes(threshold)}
     if total <= threshold:
-        return Command(goto="tools")  # 不更新 State，直接去執行
+        # 沒加訊息，after_check 會送去 tools 執行
+        return {"cost_check": {"result": "under_threshold", **summary}}
 
     cost = total / config.TIB * config.BQ_PRICE_PER_TIB_USD
     # 暫停：把要問的內容交出去；使用者回答後，interrupt() 會回傳那個答案
@@ -146,18 +193,22 @@ def check_cost_node(state: State) -> Command[Literal["tools", "llm"]]:
 
     if approved:
         log.info("使用者同意執行（預估 %s，US$%.4f）", config.format_bytes(total), cost)
-        return Command(goto="tools")
+        return {"cost_check": {"result": "approved_by_user", **summary}}
 
     log.info("使用者不同意執行（預估 %s）", config.format_bytes(total))
     reason = (
         f"使用者不同意執行：這次查詢預估掃描 {config.format_bytes(total)}，超過 {config.format_bytes(threshold)} 的門檻。"
         "請改寫成掃描量更小的查詢（例如縮短日期範圍、只選需要的欄位），或向使用者說明為什麼需要這麼大的掃描量。"
     )
-    # 每個工具呼叫都要有對應的 ToolMessage，LLM API 才不會報錯
-    return Command(
-        update={"messages": [ToolMessage(content=reason, tool_call_id=c["id"]) for c in last.tool_calls]},
-        goto="llm",  # 更新 State 的同時，決定回到 llm
-    )
+    return {
+        "messages": _reply_to_all(last, {}, reason),
+        "cost_check": {"result": "rejected_by_user", **summary},
+    }
+
+
+def after_check(state: State) -> str:
+    """check_cost 之後走哪裡：它回了 ToolMessage（被擋下或使用者拒絕）就回 llm，否則去 tools 執行。"""
+    return "llm" if isinstance(state["messages"][-1], ToolMessage) else "tools"
 
 
 def tools_node(state: State) -> dict:

@@ -18,6 +18,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, StateGraph
 
 from ga_analysis_agent.nodes import (
+    after_check,
     check_cost_node,
     llm_node,
     route,
@@ -40,7 +41,7 @@ def build_graph(checkpointer: BaseCheckpointSaver | None = None):
 
     builder.add_edge(START, "llm")
     builder.add_conditional_edges("llm", route, ["check_cost", "tools", END])
-    # check_cost 不用接邊：它回傳 Command(goto=...) 自己決定去 tools 或 llm
+    builder.add_conditional_edges("check_cost", after_check, ["tools", "llm"])
     builder.add_edge("tools", "llm")  # 工具做完 → 回到 LLM，讓它看結果再決定下一步
 
     return builder.compile(checkpointer=checkpointer)

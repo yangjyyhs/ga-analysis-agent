@@ -1,7 +1,7 @@
 """State：整張圖共用的資料，每個節點都讀它、改它。
 
-M1 只需要對話紀錄 messages。
-之後 M2 會加上規格裡的 sql、bytes_estimate、approved、result… 等欄位。
+- messages：對話紀錄
+- cost_check：check_cost 最近一次的檢查結果（給人看的，Langfuse / Studio 裡看得到）
 """
 
 from typing import Annotated, TypedDict
@@ -15,3 +15,8 @@ class State(TypedDict):
     # （跟你 langgraph_example 裡的 operator.add 作用一樣，但更聰明：
     #   同一個 id 的訊息會被取代，之後做 RemoveMessage 修剪歷史時會用到）
     messages: Annotated[list[AnyMessage], add_messages]
+
+    # check_cost 最近一次的結果，例如
+    #   {"result": "under_threshold", "estimated": "0.0 MB", "threshold": "2.00 GB"}
+    # 沒有 reducer → 每次直接覆蓋成最新的一次。只用來記錄，不影響走哪條路
+    cost_check: dict

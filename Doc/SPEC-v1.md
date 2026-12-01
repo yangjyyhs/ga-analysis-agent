@@ -48,7 +48,6 @@ State 欄位：`question`、`plan`、`sql`、`bytes_estimate`、`approved`、`re
 
 - dry run 是一般的程式節點，不是 LLM 的 tool，所以每次都會經過、不能被跳過
 - 估算超過 2GB 時用 `interrupt()` 暫停，列出「這個 query 預估掃描 X GB，已超過 2GB」，使用者同意才執行
-- 執行時再設定 `maximum_bytes_billed`，作為 BigQuery 端的最後防線
 - 門檻定為 2GB：GA4 範例資料集全部只有 3.34 GB，2GB 永遠觸發不到
 
 **F4. 測試集**
@@ -183,7 +182,7 @@ src/ga_analysis_agent/skills/
 | 1 | `interrupt()` 需要 checkpointer，M2 就要先接 `InMemorySaver` | M2 | |
 | 2 | State 是否加上 `messages`、`error`、`skill`、`clarification` | M2 / M4 | |
 | 3 | 安全檢查沒過、使用者拒絕 >2GB、SQL 執行報錯、重試用完，各走哪條路 | M2 / M3 | |
-| 4 | 使用者同意 >2GB 後，`maximum_bytes_billed` 要設多少 | M2 | |
+| 4 | 使用者同意 >2GB 後，`maximum_bytes_billed` 要設多少 | M2 | 不做（2026-12-01）：沙盒模式每月 1 TiB 用完就停止、不會收費，check_cost 已足夠 |
 | 5 | SELECT 檢查用 `sqlglot` 解析，還是用 dry run 的 `statement_type` | M2 | |
 | 6 | 「查 schema」用程式還是 LLM；schema 說明檔放哪 | M4 | |
 | 7 | 驗證檢查依分析類型（playbook）決定 | M3 / M4 | |

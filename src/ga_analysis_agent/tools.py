@@ -39,15 +39,17 @@ def run_sql(sql: str) -> str:
     return f"共 {rows.total_rows} 筆，前 {len(lines)} 筆：\n" + "\n".join(lines)
 
 
-def estimate_bytes(sql: str) -> int:
-    """用 dry run 估算這條 SQL 會掃描多少 bytes。
+def dry_run(sql: str) -> tuple[int, str]:
+    """用 dry run 檢查這條 SQL，回傳（預估掃描 bytes, SQL 類型）。
 
     dry run 只檢查 SQL、算出掃描量，不會真的執行，也不收費。
-    SQL 有錯時會丟出例外（交給呼叫的人決定怎麼處理）。
+    SQL 類型（statement_type）例如 SELECT、SCRIPT（多條語句）、DELETE、INSERT。
+    SQL 有錯、沒有權限時會丟出例外（交給呼叫的人決定怎麼處理）。
     """
     client = bigquery.Client(project=config.GCP_PROJECT_ID)
     job_config = bigquery.QueryJobConfig(dry_run=True, use_query_cache=False)
-    return client.query(sql, job_config=job_config).total_bytes_processed or 0
+    job = client.query(sql, job_config=job_config)
+    return job.total_bytes_processed or 0, job.statement_type
 
 
 TOOLS = [run_sql]
