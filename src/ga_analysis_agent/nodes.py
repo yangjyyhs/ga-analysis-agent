@@ -6,11 +6,13 @@
 import logging
 import time
 
+import sqlglot
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import SystemMessage, ToolMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.graph import END
 from langgraph.types import interrupt
+from sqlglot import exp
 
 from ga_analysis_agent import config, errors
 from ga_analysis_agent.prompts import SYSTEM_PROMPT
@@ -94,7 +96,7 @@ def llm_node(state: State) -> dict:
     return {"messages": [response]}  # add_messages 會把它接在對話紀錄後面
 
 
-# 會執行 SQL 的工具：要先過 check_cost 關卡（dry run 估算掃描量）才能執行。
+# 會執行 SQL 的工具：要先過 check_sql 關卡（dry run 檢查只能是 SELECT、估算掃描量）才能執行。
 # 之後新增的工具預設不在這裡，直接去 tools 執行。
 SQL_TOOLS = {"run_sql"}
 
@@ -110,6 +112,24 @@ def _bq_error_reason(e: Exception) -> str:
     return str(e)
 
 
+def _not_select_reason(sql: str) -> str | None:
+    """在本機解析 SQL，確認是「單一條查詢」；是就回 None，不是就回原因。
+
+    不用送到 BigQuery，所以不管 BigQuery 那邊的權限怎麼設，這一關都由我們自己的程式把關。
+    用解析而不是比對關鍵字：SELECT 'delete' 這種字串裡的字不會誤判。
+    exp.Query 包含 SELECT、WITH … SELECT、UNION。
+    """
+    try:
+        statements = [s for s in sqlglot.parse(sql, read="bigquery") if s is not None]
+    except sqlglot.errors.ParseError:
+        return "看不懂這條 SQL"
+    if len(statements) != 1:
+        return f"一次送了 {len(statements)} 條語句"
+    if not isinstance(statements[0], exp.Query):
+        return f"這條 SQL 的類型是 {statements[0].key.upper()}"
+    return None
+
+
 def _reply_to_all(last, replies: dict[str, str], default: str) -> list[ToolMessage]:
     """幫 LLM 的每一個工具呼叫都回一則 ToolMessage（LLM API 規定一個都不能少）。
 
@@ -121,20 +141,21 @@ def _reply_to_all(last, replies: dict[str, str], default: str) -> list[ToolMessa
     ]
 
 
-def check_cost_node(state: State) -> dict:
+def check_sql_node(state: State) -> dict:
     """執行 SQL 之前的關卡：先用 dry run 檢查每一條 SQL，再看掃描量要不要問使用者。
 
     這是「節點」不是「工具」：LLM 要執行 SQL 一定得經過這裡，沒辦法跳過（SPEC F3）。
 
-    每個出口都會寫入 State 的 cost_check，記錄這次的檢查結果（在 Langfuse / Studio 看得到）。
+    每個出口都會寫入 State 的 sql_check，記錄這次的檢查結果（在 Langfuse / Studio 看得到）。
     下一步去哪由 after_check 決定：
-    - 只寫 cost_check（沒加訊息）→ 最後一則還是 LLM 的工具呼叫 → after_check 送去 tools 執行
+    - 只寫 sql_check（沒加訊息）→ 最後一則還是 LLM 的工具呼叫 → after_check 送去 tools 執行
     - 回傳 ToolMessage（擋下或使用者拒絕）→ after_check 送回 llm
 
-    只有「dry run 成功」而且「是 SELECT」的 SQL 才會被執行：
-    1. dry run 失敗（SQL 寫錯、沒有權限…）→ 回 ToolMessage：錯誤原因，讓 llm 修正
-    2. 不是 SELECT（DELETE、多條語句…）→ 回 ToolMessage：只能 SELECT
-    3. 都是 SELECT → 看掃描量
+    只有「是單一條 SELECT」而且「dry run 成功」的 SQL 才會被執行：
+    1. 本機解析不是單一條 SELECT（DELETE、多條語句…）→ 回 ToolMessage：只能 SELECT，不送到 BigQuery
+    2. dry run 失敗（SQL 寫錯、沒有權限…）→ 回 ToolMessage：錯誤原因，讓 llm 修正
+       dry run 回報的類型不是 SELECT → 也擋下（備援）
+    3. 都通過 → 看掃描量
        - 沒超過門檻 → 照常執行
        - 超過門檻 → interrupt() 暫停問使用者：同意 → 執行；不同意 → 回 ToolMessage 讓 llm 改寫或說明
 
@@ -144,10 +165,20 @@ def check_cost_node(state: State) -> dict:
     last = state["messages"][-1]
     sql_calls = [c for c in last.tool_calls if c["name"] in SQL_TOOLS]
 
-    # --- 第 1、2 關：每條 SQL 都要 dry run 成功，而且是 SELECT ---
+    # --- 第 1、2 關：每條 SQL 都要是單一條 SELECT，而且 dry run 成功 ---
     problems = {}  # {tool_call_id: 回給 LLM 的說明}
     estimates = []  # [(工具呼叫, 預估 bytes)]
     for call in sql_calls:
+        # 第 1 關：本機解析，不是單一條 SELECT 就擋下，根本不送到 BigQuery
+        reason = _not_select_reason(call["args"]["sql"])
+        if reason:
+            log.warning("擋下非 SELECT 的 SQL（%s）：%s", reason, call["args"]["sql"][:200])
+            problems[call["id"]] = (
+                f"已擋下，沒有執行：只能執行單一條 SELECT 查詢，{reason}。"
+                "不能修改或刪除資料，也不能一次送多條語句。請改寫成一條 SELECT，或向使用者說明無法執行。"
+            )
+            continue
+        # 第 2 關：dry run（SQL 寫錯、欄位不存在…會在這裡發現）
         try:
             nbytes, statement_type = dry_run(call["args"]["sql"])
         except Exception as e:
@@ -155,8 +186,9 @@ def check_cost_node(state: State) -> dict:
             log.info("dry run 失敗，不執行，錯誤交給 LLM 修正：%s", reason[:200])
             problems[call["id"]] = f"SQL 檢查失敗，沒有執行：{reason[:500]}\n請修正後再試（只能執行 SELECT 查詢）。"
             continue
+        # 備援：BigQuery 回報的類型也要是 SELECT（萬一第 1 關的解析漏掉）
         if statement_type != "SELECT":
-            log.warning("擋下非 SELECT 的 SQL（%s）：%s", statement_type, call["args"]["sql"][:200])
+            log.warning("dry run 發現非 SELECT 的 SQL（%s）：%s", statement_type, call["args"]["sql"][:200])
             problems[call["id"]] = (
                 f"已擋下：只能執行單一條 SELECT 查詢，這條 SQL 的類型是 {statement_type}。"
                 "不能修改或刪除資料，也不能一次送多條語句。請改寫成一條 SELECT，或向使用者說明無法執行。"
@@ -168,7 +200,7 @@ def check_cost_node(state: State) -> dict:
         default = "沒有執行：同一批的其他 SQL 沒通過檢查，請一起修正後再送出。"
         return {
             "messages": _reply_to_all(last, problems, default),
-            "cost_check": {"result": "blocked", "reasons": list(problems.values())},
+            "sql_check": {"result": "blocked", "reasons": list(problems.values())},
         }
 
     # --- 第 3 關：掃描量 ---
@@ -178,7 +210,7 @@ def check_cost_node(state: State) -> dict:
     summary = {"estimated": config.format_bytes(total), "threshold": config.format_bytes(threshold)}
     if total <= threshold:
         # 沒加訊息，after_check 會送去 tools 執行
-        return {"cost_check": {"result": "under_threshold", **summary}}
+        return {"sql_check": {"result": "under_threshold", **summary}}
 
     cost = total / config.TIB * config.BQ_PRICE_PER_TIB_USD
     # 暫停：把要問的內容交出去；使用者回答後，interrupt() 會回傳那個答案
@@ -193,7 +225,7 @@ def check_cost_node(state: State) -> dict:
 
     if approved:
         log.info("使用者同意執行（預估 %s，US$%.4f）", config.format_bytes(total), cost)
-        return {"cost_check": {"result": "approved_by_user", **summary}}
+        return {"sql_check": {"result": "approved_by_user", **summary}}
 
     log.info("使用者不同意執行（預估 %s）", config.format_bytes(total))
     reason = (
@@ -202,12 +234,12 @@ def check_cost_node(state: State) -> dict:
     )
     return {
         "messages": _reply_to_all(last, {}, reason),
-        "cost_check": {"result": "rejected_by_user", **summary},
+        "sql_check": {"result": "rejected_by_user", **summary},
     }
 
 
 def after_check(state: State) -> str:
-    """check_cost 之後走哪裡：它回了 ToolMessage（被擋下或使用者拒絕）就回 llm，否則去 tools 執行。"""
+    """check_sql 之後走哪裡：它回了 ToolMessage（被擋下或使用者拒絕）就回 llm，否則去 tools 執行。"""
     return "llm" if isinstance(state["messages"][-1], ToolMessage) else "tools"
 
 
@@ -227,12 +259,12 @@ def route(state: State) -> str:
     """LLM 回覆後要走哪裡（掛在 llm 的條件邊上，所以圖上是 3 條虛線，不是方格）：
 
     - 沒有要用工具      → END，直接回答使用者
-    - 有用到 SQL 工具   → check_cost，先估算掃描量
+    - 有用到 SQL 工具   → check_sql，先檢查 SQL 類型和掃描量
     - 其他工具          → tools，直接執行
     """
     last = state["messages"][-1]
     if not last.tool_calls:
         return END
     if any(c["name"] in SQL_TOOLS for c in last.tool_calls):
-        return "check_cost"
+        return "check_sql"
     return "tools" 

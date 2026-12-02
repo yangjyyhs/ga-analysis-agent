@@ -11,14 +11,14 @@ run("給我三個月所有事件的完整原始資料，每個欄位都要", "a1
 
 第 1 次 invoke：
   [0] Human  →  llm  →  [1] AI(tool_calls: run_sql SELECT *)
-             →  route 看到 run_sql → check_cost
+             →  route 看到 run_sql → check_sql
              →  dry run 估 3.34 GB > 1 GB → interrupt()  ⏸ 暫停
 
 approve(request) → 使用者回答 y 或 n
 
 第 2 次 invoke（Command(resume=...)）：
-  y → check_cost 重跑、放行 → tools → [2] Tool(結果) → llm → [3] AI(回答) → END
-  n → check_cost 重跑、回 [2] Tool(拒絕原因) → llm → [3] AI(改寫或說明) → …
+  y → check_sql 重跑、放行 → tools → [2] Tool(結果) → llm → [3] AI(回答) → END
+  n → check_sql 重跑、回 [2] Tool(拒絕原因) → llm → [3] AI(改寫或說明) → …
 ```
 
 ## ① 第 1 次 invoke：被暫停的 result
@@ -29,14 +29,14 @@ result = graph.invoke({"messages": [HumanMessage(question)]}, config=config)
 
 ```python
 result = {
-    # State 的內容：停在 check_cost 之前，所以只有問題和 LLM 想執行的 SQL
+    # State 的內容：停在 check_sql 之前，所以只有問題和 LLM 想執行的 SQL
     "messages": [
         # [0] agent.py 傳進去的問題
         HumanMessage(
             content="給我三個月所有事件的完整原始資料，每個欄位都要",
             id="msg-001",
         ),
-        # [1] LLM 決定用 run_sql，但還沒執行（卡在 check_cost）
+        # [1] LLM 決定用 run_sql，但還沒執行（卡在 check_sql）
         AIMessage(
             content="",
             tool_calls=[{
@@ -52,7 +52,7 @@ result = {
     # 不是 State 的欄位：LangGraph 額外放進來，告訴你「圖暫停了」
     "__interrupt__": [
         Interrupt(
-            value={                       # ← 就是 check_cost_node 傳給 interrupt() 的 dict
+            value={                       # ← 就是 check_sql_node 傳給 interrupt() 的 dict
                 "type": "approve_query",
                 "total_bytes": 3_586_297_692,      # 3.34 GB
                 "threshold_bytes": 1_073_741_824,  # 1 GB（正式是 20 GB = 21_474_836_480）
@@ -90,7 +90,7 @@ while result.get("__interrupt__"):              # 有這個 key → 進迴圈
 result = graph.invoke(Command(resume=True), config=config)
 ```
 
-`check_cost_node` 從頭重跑，這次 `interrupt()` 直接回傳 `True`，放行到 `tools`。
+`check_sql_node` 從頭重跑，這次 `interrupt()` 直接回傳 `True`，放行到 `tools`。
 
 ```python
 result = {
@@ -123,7 +123,7 @@ result = {
 result = graph.invoke(Command(resume=False), config=config)
 ```
 
-`check_cost_node` 重跑，`interrupt()` 回傳 `False`，**不執行 SQL**，自己回一則 ToolMessage 給 LLM。
+`check_sql_node` 重跑，`interrupt()` 回傳 `False`，**不執行 SQL**，自己回一則 ToolMessage 給 LLM。
 
 ```python
 result = {
@@ -131,7 +131,7 @@ result = {
         HumanMessage(...),   # [0]
         AIMessage(...),      # [1]（tool_calls: run_sql SELECT *）
 
-        # [2] 不是 tools_node 產生的，是 check_cost_node 產生的
+        # [2] 不是 tools_node 產生的，是 check_sql_node 產生的
         ToolMessage(
             content="使用者不同意執行：這次查詢預估掃描 3.34 GB，超過 1.00 GB 的門檻。"
                     "請改寫成掃描量更小的查詢（例如縮短日期範圍、只選需要的欄位），"
@@ -140,7 +140,7 @@ result = {
             id="msg-003",
         ),
 
-        # [3] LLM 看到被拒絕，改成說明（也可能改寫成小查詢 → 再走一次 check_cost）
+        # [3] LLM 看到被拒絕，改成說明（也可能改寫成小查詢 → 再走一次 check_sql）
         AIMessage(
             content="完整原始資料掃描量約 3.34 GB。建議改成只看特定日期或特定欄位，例如……",
             id="msg-004",
@@ -157,7 +157,7 @@ result = {
 |---|---|
 | result 是什麼？ | 圖跑完（或暫停）時的 State（dict），暫停時多一個 `__interrupt__` |
 | `__interrupt__` 存在 State 裡嗎？ | 不在。只是 invoke 回傳時附上的通知 |
-| `.value` 從哪來？ | `check_cost_node` 裡 `interrupt(...)` 傳進去的 dict |
+| `.value` 從哪來？ | `check_sql_node` 裡 `interrupt(...)` 傳進去的 dict |
 | 答案怎麼送回 node？ | `Command(resume=答案)` → 變成 `interrupt()` 的回傳值 |
 | `__interrupt__` 會被刪掉嗎？ | 不會刪，是下一次 invoke 回傳新的 dict，`result =` 整個換掉 |
 | 為什麼用 while 不用 if？ | 拒絕後 LLM 改寫的 SQL 可能又超過門檻，要能再問 |

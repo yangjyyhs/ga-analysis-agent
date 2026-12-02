@@ -10,6 +10,7 @@ dependencies = [
     "langfuse>=5.2.0",
     "langgraph>=1.2.24",
     "python-dotenv>=1.2.4",
+    "sqlglot>=30.36.0",
 ]
 
 [build-system]

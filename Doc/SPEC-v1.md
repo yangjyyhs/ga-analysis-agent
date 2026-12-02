@@ -182,8 +182,8 @@ src/ga_analysis_agent/skills/
 | 1 | `interrupt()` 需要 checkpointer，M2 就要先接 `InMemorySaver` | M2 | |
 | 2 | State 是否加上 `messages`、`error`、`skill`、`clarification` | M2 / M4 | |
 | 3 | 安全檢查沒過、使用者拒絕 >2GB、SQL 執行報錯、重試用完，各走哪條路 | M2 / M3 | |
-| 4 | 使用者同意 >2GB 後，`maximum_bytes_billed` 要設多少 | M2 | 不做（2026-12-01）：沙盒模式每月 1 TiB 用完就停止、不會收費，check_cost 已足夠 |
-| 5 | SELECT 檢查用 `sqlglot` 解析，還是用 dry run 的 `statement_type` | M2 | |
+| 4 | 使用者同意 >2GB 後，`maximum_bytes_billed` 要設多少 | M2 | 不做（2026-12-01）：沙盒模式每月 1 TiB 用完就停止、不會收費，check_sql 已足夠 |
+| 5 | SELECT 檢查用 `sqlglot` 解析，還是用 dry run 的 `statement_type` | M2 | 兩個都用（2026-12-02）：先用 sqlglot 在本機擋下，不送到 BigQuery；dry run 的 statement_type 當備援 |
 | 6 | 「查 schema」用程式還是 LLM；schema 說明檔放哪 | M4 | |
 | 7 | 驗證檢查依分析類型（playbook）決定 | M3 / M4 | |
 | 8 | 前端的後端 API：用 `langgraph dev` 內建的 API，還是自己用 FastAPI 包一層 | M7 | |
