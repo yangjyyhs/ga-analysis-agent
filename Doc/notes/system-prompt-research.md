@@ -75,7 +75,7 @@ system instructions 建議分成這幾塊：
 
 ## 來源
 
-- 《深入理解 AI Agent：設計原理與工程實踐》第 2 章（本機：`~/Jayson_WorkSpace/ai-agent-book/book-zhtw/chapter2.zhtw.md`）
+- 《深入理解 AI Agent：設計原理與工程實踐》第 2 章：https://github.com/bojieli/ai-agent-book
 - [Anthropic — Effective context engineering for AI agents](https://anthropic.com/engineering/effective-context-engineering-for-ai-agents)
 - [Google Cloud — Data agent system instructions](https://cloud.google.com/gemini/docs/conversational-analytics-api/data-agent-system-instructions)
 - [Google Cloud — Authored context for BigQuery data sources](https://cloud.google.com/gemini/docs/conversational-analytics-api/data-agent-authored-context-bq)

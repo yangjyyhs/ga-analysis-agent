@@ -3,6 +3,7 @@ name = "ga-analysis-agent"
 version = "0.1.0"
 description = "An AI agent that analyzes GA4 e-commerce data in BigQuery from natural-language questions"
 readme = "README.md"
+license = "MIT"
 requires-python = ">=3.12"
 dependencies = [
     "google-cloud-bigquery>=3.47.0",

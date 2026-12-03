@@ -38,7 +38,7 @@ def _scan_skills() -> dict[str, dict]:
     return skills
 
 
-# 啟動時掃描一次：目錄放在 system prompt 的開頭部分，要固定不變（第 2 章：KV Cache 要開頭穩定）
+# 啟動時掃描一次：目錄放在 system prompt 的開頭部分，要固定不變（開頭固定不變，KV Cache 才能重用）
 SKILLS = _scan_skills()
 REFERENCES = sorted(p.name for p in REFERENCES_DIR.glob("*.md"))
 

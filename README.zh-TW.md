@@ -120,6 +120,16 @@ Doc/
 - 改用 MCP 連接 BigQuery
 - 網頁聊天介面，可以產生圖表和 Dashboard
 
+## 參考資料
+
+這個 Agent 的設計參考了以下這本書：「Agent = LLM + Context + Tools」的架構、在模型外面加上約束、驗證、糾正的 Harness、Skill 的漸進式揭露，以及讓 prompt 開頭固定以重用 KV Cache。
+
+- 李博杰，《深入理解 AI Agent：設計原理與工程實踐》，[github.com/bojieli/ai-agent-book](https://github.com/bojieli/ai-agent-book)
+
+## 授權
+
+[MIT](LICENSE)
+
 ## 技術
 
 Python 3.12 · LangGraph · LangChain · Claude / Gemini · BigQuery · Langfuse · sqlglot · uv

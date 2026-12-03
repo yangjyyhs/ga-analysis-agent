@@ -8,7 +8,7 @@
                                   │
                                   └──(不是 SELECT、SQL 有錯，或使用者不同意)──→ llm
 
-這就是第 2 章那個 while 迴圈，只是畫成圖：
+這就是 Agent 的基本迴圈（while + tool calls），只是畫成圖：
 - while True          → tools 做完接回 llm 的那條邊
 - if not tool_calls   → route() 走向 END
 - check_sql           → 執行 SQL 前的關卡：dry run 檢查只能是 SELECT、估算掃描量，超過門檻就 interrupt() 問使用者（F3）

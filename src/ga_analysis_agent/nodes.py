@@ -250,7 +250,7 @@ def tools_node(state: State) -> dict:
     for call in last.tool_calls:  # LangChain 已經幫你把 arguments 解析成 dict
         log.debug("執行工具 %s，完整參數：%s", call["name"], call["args"])
         output = TOOLS_BY_NAME[call["name"]].invoke(call["args"])
-        # tool_call_id 讓 LLM 知道這個結果對應哪一次呼叫（第 2 章 2.2）
+        # tool_call_id 讓 LLM 知道這個結果對應哪一次呼叫
         results.append(ToolMessage(content=output, tool_call_id=call["id"]))
     return {"messages": results}
 

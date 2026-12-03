@@ -123,6 +123,16 @@ Create `src/ga_analysis_agent/skills/<name>/SKILL.md` with `name` and `descripti
 - BigQuery access through MCP
 - Web chat UI with chart and dashboard generation
 
+## References
+
+The agent's design (the *Agent = LLM + Context + Tools* framing, the harness of constraints, verification and correction around the model, progressive disclosure of Skills, and keeping the prompt prefix stable for KV-cache reuse) draws on:
+
+- Bojie Li, *AI Agents in Depth: Design Principles and Engineering Practice* (《深入理解 AI Agent：設計原理與工程實踐》). [github.com/bojieli/ai-agent-book](https://github.com/bojieli/ai-agent-book)
+
+## License
+
+[MIT](LICENSE)
+
 ## Tech stack
 
 Python 3.12 · LangGraph · LangChain · Claude / Gemini · BigQuery · Langfuse · sqlglot · uv

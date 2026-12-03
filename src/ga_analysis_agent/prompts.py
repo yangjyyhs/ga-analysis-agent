@@ -5,7 +5,7 @@ LLM 看到的是一整段 system prompt，由三個來源組成（Doc/notes/syst
 - ga4_rules.md：這份資料的查詢規則，發現新的 SQL 錯誤就補；換資料集時換這個檔案
 - Skill 目錄：啟動時由 skill_loader 自動掃描 skills/ 產生，新增 Skill 不用改這裡
 
-固定不變的內容放這裡，不要塞時間、隨機值這類會變的東西（第 2 章：KV Cache 要開頭穩定）。
+固定不變的內容放這裡，不要塞時間、隨機值這類會變的東西（開頭固定不變，KV Cache 才能重用）。
 """
 
 from pathlib import Path
