@@ -54,7 +54,10 @@ description: 購買漏斗分析：找出從看商品到完成購買的流程中�
 2. **人數太少不下結論**：前一步少於 300 人的分群，不報告為主要發現
 3. **差距太小就說沒有差異**：這個維度裡所有分群跟整體的差距都不到 2 個百分點時，報告「這個維度沒有明顯差異」，不要硬找出一個問題分群
 
-剩下的分群裡，**影響人數最大的就是主要發現**。兩個維度都有符合條件的分群時，兩個都報告，影響人數大的放前面。
+套用完三條規則後，先判斷**有沒有任何分群剩下來**：
+
+- **有** → 剩下的分群裡，影響人數最大的就是主要發現。兩個維度都有時，兩個都報告，影響人數大的放前面
+- **沒有** → 主要發現寫「各群沒有明顯差異，流失普遍發生在這一步」。**之後的假設和行動建議都只能針對這一步本身**（例如商品頁、結帳頁），不能針對任何分群，因為沒有分群真的比較差
 
 例子（**數字是虛構的**，只示範怎麼判斷；整體轉換率 30%）：
 
@@ -74,7 +77,8 @@ description: 購買漏斗分析：找出從看商品到完成購買的流程中�
 - 驗證要跑**一條新的查詢**，看一個**前面的漏斗和分群 SQL 沒有算過的數字**。重複看前面的轉換率不算驗證，那只是同一個結果再說一次
 - 驗證查詢要比較「主要發現的分群」和「整體或表現最好的分群」，看一個能區分假設的數字
   - 例：假設「搜尋進來的人只是比價、購買意圖低」→ 比較這群人和其他人每人看了幾個商品（`view_item` 次數）
-- 沒有主要發現（各維度都沒有明顯差異）時，假設針對這一步本身，例如比較「有加入購物車」和「沒有加入購物車」的人看了幾個商品
+- 沒有主要發現（各維度都沒有明顯差異）時，假設針對這一步本身，用下方的「**驗證 SQL**」比較「有做這一步」和「沒做這一步」的人
+- 有主要發現時，也可以用「驗證 SQL」，在 `per_user` 裡加上分群欄位，比較主要發現的分群和其他人
 - 結果支持假設 → 寫「驗證結果：支持」，附上數字
 - 結果不支持 → 寫「驗證結果：不支持」，附上數字，而且**不給依據這個假設的建議**
 
@@ -130,7 +134,7 @@ description: 購買漏斗分析：找出從看商品到完成購買的流程中�
 **資料限制**：[用到的資料缺口、訂單號遺失率超過 20% 的提醒；都沒有就寫「這段期間沒有已知的資料缺口」]
 
 3. SQL
-[漏斗、分群、驗證這三條 SQL，各放一個 sql 區塊，前面註明是哪一條；放**最後成功執行**的版本，不要放報錯的版本]
+[漏斗、分群、驗證這三條 SQL，**三條都要放**，各放一個 sql 區塊，前面註明是哪一條；放最後成功執行的版本]
 ```
 
 ## 不要做的事
@@ -139,7 +143,7 @@ description: 購買漏斗分析：找出從看商品到完成購買的流程中�
 - 不要把 `begin_checkout → add_shipping_info` 當成流失點，也不要把它從漏斗裡刪掉
 - 不要在期間沒有碰到缺口時拿掉 `add_to_cart`
 - 不要用不明的值或人數少於 300 的分群當結論
-- 不要在差距不到 2 個百分點時說某一群「特別差」
+- 不要在差距不到 2 個百分點時說某一群「特別差」，也不要拿它當假設或行動建議的對象
 - 不要給沒有數字支持的建議；也不要把假設寫得像事實
 - 不要分商品或品類：這份資料的商品分類在漏斗前後的寫法不同（網頁路徑 vs 簡短名稱），而且填運送和付款資訊這兩步沒有商品資料，對不起來
 
@@ -182,12 +186,12 @@ description: 購買漏斗分析：找出從看商品到完成購買的流程中�
   LEFT JOIN (SELECT DISTINCT user_pseudo_id FROM orders) b USING (user_pseudo_id)
 )
 , seg AS (
-  SELECT '整體' AS dimension, '全部' AS segment, {前一步} AS prev_step, {這一步} AS this_step FROM labeled
+  SELECT '整體' AS dimension, '全部' AS segment, {前一步} AS did_prev, {這一步} AS did_this FROM labeled
   UNION ALL SELECT '國家', country_group, {前一步}, {這一步} FROM labeled
   UNION ALL SELECT '流量媒介', IFNULL(medium, '(not set)'), {前一步}, {這一步} FROM labeled
 )
 , agg AS (
-  SELECT dimension, segment, COUNTIF(prev_step) AS prev_users, COUNTIF(this_step) AS this_users
+  SELECT dimension, segment, COUNTIF(did_prev) AS prev_users, COUNTIF(did_this) AS this_users
   FROM seg GROUP BY dimension, segment
 )
 , overall AS (
@@ -203,4 +207,31 @@ SELECT
   (o.rate - SAFE_DIVIDE(this_users, prev_users)) * prev_users AS impact_users
 FROM agg CROSS JOIN overall o
 ORDER BY dimension, impact_users DESC
+```
+
+## 驗證 SQL
+
+接在 `metrics-sql.md` 的共通 SQL 後面。`{前一步事件}`、`{這一步事件}` 換成流失點前後兩步的**事件名稱**（例如 `'view_item'`、`'add_to_cart'`；這一步是購買時用 `'purchase'`）。
+
+比較做過前一步的人裡面，「有做這一步」和「沒做這一步」的人，每人看了幾次商品、看了幾天。兩組差很多，代表「沒往下走的人本來就逛得比較少」；差不多，代表他們逛得一樣多，問題比較可能在這一步的頁面本身。
+
+```sql
+, per_user AS (
+  SELECT
+    user_pseudo_id,
+    COUNTIF(event_name = 'view_item') AS item_views,
+    COUNT(DISTINCT event_date) AS active_days,
+    LOGICAL_OR(event_name = {前一步事件}) AS did_prev,
+    LOGICAL_OR(event_name = {這一步事件}) AS did_this
+  FROM events
+  GROUP BY user_pseudo_id
+)
+SELECT
+  IF(did_this, '有做這一步', '沒做這一步') AS user_group,
+  COUNT(*) AS users,
+  AVG(item_views) AS avg_item_views,
+  AVG(active_days) AS avg_active_days
+FROM per_user
+WHERE did_prev
+GROUP BY user_group
 ```

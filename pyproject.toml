@@ -1,6 +1,8 @@
 [project]
 name = "ga-analysis-agent"
 version = "0.1.0"
+description = "An AI agent that analyzes GA4 e-commerce data in BigQuery from natural-language questions"
+readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "google-cloud-bigquery>=3.47.0",
@@ -12,6 +14,9 @@ dependencies = [
     "python-dotenv>=1.2.4",
     "sqlglot>=30.36.0",
 ]
+
+[project.scripts]
+ga-agent = "ga_analysis_agent.__main__:cli"
 
 [build-system]
 requires = ["uv_build>=0.13.9,<0.14"]

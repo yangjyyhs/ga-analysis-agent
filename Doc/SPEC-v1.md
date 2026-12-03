@@ -2,7 +2,7 @@
 
 ## 1. 專案目標
 
-做一個能自己查詢 BigQuery、自己驗證結果的分析 Agent，並透過這個專案學會 LangGraph + LangChain + Langfuse 的串接。
+做一個能自己查詢 BigQuery、自己驗證結果的分析 Agent，用 LangGraph + LangChain + Langfuse 建構。
 
 V1 的成功標準：**流程正確、結果可驗證、答案能解釋。**
 

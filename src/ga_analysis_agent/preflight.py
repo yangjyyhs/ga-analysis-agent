@@ -4,7 +4,7 @@
 與其等 Claude 呼叫 run_sql 時才噴出一大串錯誤，不如一啟動就說清楚缺什麼。
 
 Google 登入（ADC）沒辦法幫使用者自動完成：一定要本人在瀏覽器同意授權。
-這裡只負責「檢查」和「告訴他指令」，自動化的部分在 scripts/setup.sh。
+這裡只負責「檢查」和「告訴他指令」，一步一步的互動設定在 setup_wizard.py（make setup）。
 """
 
 import os

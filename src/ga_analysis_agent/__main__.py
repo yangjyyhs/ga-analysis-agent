@@ -1,4 +1,4 @@
-"""命令列入口：uv run python -m ga_analysis_agent
+"""命令列入口：make start，或 uv run ga-agent（uv run ga-agent setup 重新設定）
 
 進入對話模式，可以一直追問。
   /new    開一段新對話（舊的記憶會刪掉）
@@ -26,7 +26,7 @@ def main() -> None:
         print("⚠️  啟動前請先處理：")
         for p in problems:
             print(f"  - {p}")
-        print("\n第一次使用可以先執行：./scripts/setup.sh")
+        print("\n執行 make setup，會一步一步帶你完成設定")
         raise SystemExit(1)
 
     # 檢查通過才載入 agent：載入時會建立 LLM 和圖，設定不完整的話會在這裡出錯
@@ -95,6 +95,19 @@ def _duration(start: float) -> str:
     """把經過的時間寫成「8 秒」或「2 分 15 秒」。"""
     seconds = round(time.monotonic() - start)
     return f"{seconds // 60} 分 {seconds % 60} 秒" if seconds >= 60 else f"{seconds} 秒"
+
+
+def cli() -> None:
+    """ga-agent 指令：設定不完整時先帶使用者完成設定，再開始對話。"""
+    import sys
+
+    from ga_analysis_agent import setup_wizard
+
+    if sys.argv[1:2] == ["setup"]:
+        setup_wizard.main()
+        return
+    setup_wizard.ensure_configured()
+    main()
 
 
 if __name__ == "__main__":
