@@ -28,3 +28,6 @@ logs/
 
 # LangGraph Studio（langgraph dev）的本機資料：對話紀錄、checkpoint
 .langgraph_api/
+
+# 私人筆記（Grill-me 檢討等），不提交
+private/
