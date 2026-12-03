@@ -1,5 +1,6 @@
-"""命令列的顯示：轉圈圈 + 執行紀錄（log）。
+"""命令列的顯示：讀取輸入 + 轉圈圈 + 執行紀錄（log）。
 
+- read_line：讀使用者輸入的一行，中文可以正常刪除
 - Spinner：等待回答時，在同一行轉圈圈並顯示經過秒數，讓使用者知道還在跑
 - setup_logging：每一步在做什麼（呼叫 LLM、重試、執行 SQL…）只寫進 logs/ga-analysis-agent.log，
   不印在終端機，畫面保持乾淨；想知道細節時再打開檔案看
@@ -16,7 +17,28 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+try:
+    # 載入 readline 後，input() 改由 readline 處理按鍵，而不是交給終端機：
+    # - 倒退鍵一次刪掉整個中文字（終端機自己處理時一次只刪 1 個 byte，中文字占 3 個，會留下壞掉的字元）
+    # - 提示文字（「你：」）刪不掉
+    # - 可以用上下鍵叫出之前輸入過的問題
+    import readline  # noqa: F401
+except ImportError:  # Windows 沒有 readline，退回終端機預設的行為
+    pass
+
 LOG_FILE = Path("logs/ga-analysis-agent.log")
+
+
+def read_line(prompt: str) -> str:
+    """讀使用者輸入的一行並去掉前後空白。Ctrl+D / Ctrl+C 照常丟出 EOFError / KeyboardInterrupt。
+
+    萬一還是讀到壞掉的字元（例如沒有 readline 的環境），請使用者重新輸入，不讓程式當掉。
+    """
+    while True:
+        try:
+            return input(prompt).strip()
+        except UnicodeDecodeError:
+            print("（輸入的文字有無法辨識的字元，請重新輸入）")
 
 
 class Spinner:

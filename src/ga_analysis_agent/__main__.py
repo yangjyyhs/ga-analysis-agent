@@ -13,7 +13,7 @@ import logging
 import time
 
 from ga_analysis_agent import config, preflight
-from ga_analysis_agent.terminal import LOG_FILE, Spinner, setup_logging
+from ga_analysis_agent.terminal import LOG_FILE, Spinner, read_line, setup_logging
 
 log = logging.getLogger("ga_analysis_agent.cli")
 
@@ -41,7 +41,7 @@ def main() -> None:
 
     while True:
         try:
-            question = input("\n你：").strip()
+            question = read_line("\n你：")
         except (EOFError, KeyboardInterrupt):  # Ctrl+D / Ctrl+C
             break
 
@@ -85,7 +85,7 @@ def _ask_approval(request: dict, spinner: Spinner) -> bool:
         )
         log.info("詢問是否執行，SQL：%s", request["sql"])
         try:
-            reply = input("   要執行嗎？(y/n)：").strip().lower()
+            reply = read_line("   要執行嗎？(y/n)：").lower()
         except EOFError:
             reply = ""
     return reply in ("y", "yes", "是", "好")

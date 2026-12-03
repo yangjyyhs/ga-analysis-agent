@@ -116,20 +116,19 @@ State 欄位：`question`、`plan`、`sql`、`bytes_estimate`、`approved`、`re
 
 ## 6. 分析 Skill（playbook）
 
-每種分析類型各寫一份 `SKILL.md`，由規劃節點選擇要用哪一份：
+每種分析方法各寫一份 `SKILL.md`。Skill 只放**分析方法**；單一指標的算法放在 `references/`（2026-12-03 決定）。
 
-- 漏斗分析（可以從現有的 ga-funnel 改寫，要換成 GA4 範例資料集的表格和事件名稱）
-- 留存分析
-- 趨勢分析
+- ✅ 購買漏斗分析（`purchase-funnel`，2026-12-03）
+- 之後可能加：期間比較、留存、趨勢、RFM 分群
 
 ### 放在哪裡
 
 ```
 src/ga_analysis_agent/skills/
-├── funnel/SKILL.md
-├── retention/SKILL.md
-├── trend/SKILL.md
-└── references/metrics.md   ← F6 指標定義，所有 skill 共用
+├── purchase-funnel/SKILL.md
+└── references/
+    ├── metrics.md       ← F6 指標定義，所有 skill 共用
+    └── metrics-sql.md   ← 每個指標的 SQL
 ```
 
 放在套件裡面，因為 skill 是 Agent 執行時要讀的內容，跟 `prompts.py` 一樣屬於程式的一部分，部署時會一起帶走。
@@ -137,16 +136,18 @@ src/ga_analysis_agent/skills/
 
 ### 漸進式揭露（progressive disclosure）
 
-不會把所有 skill 一次塞給 LLM，而是分三層、用到才讀：
+用「**目錄 + 工具**」的做法（2026-12-03 決定，取代原本的「規劃節點」）：跟 Claude Code、OpenAI Codex 一樣，圖不用加節點，LLM 自己決定什麼時候載入。
 
-| 層 | 內容 | 什麼時候放進 prompt |
+| 層 | 內容 | 什麼時候放進對話 |
 |---|---|---|
-| 1 | 每個 skill 的 `name` + `description`（一兩行） | 規劃節點**每次都會看**，用來挑 skill |
-| 2 | 被選中的那份 `SKILL.md` 全文（步驟、SQL 範本、驗證方式） | 挑中之後，才放進寫 SQL 節點的 prompt |
-| 3 | `references/` 裡的檔案（指標定義、表格說明） | `SKILL.md` 裡寫了「需要時去讀哪個檔」，LLM 真的需要時才讀 |
+| 1 | 每個 skill 的 `name` + `description`，以及 references 的檔名 | **啟動時自動掃描** `skills/`，放進 system prompt 的 `<skills>`；新增 skill 不用改程式 |
+| 2 | 被選中的那份 `SKILL.md` 全文 | LLM 呼叫 `load_skill(name)` 工具時，以 ToolMessage 加進 messages |
+| 3 | `references/` 裡的檔案 | LLM 呼叫 `read_reference(name)` 工具時；只能讀 `references/` 裡的檔名，不能用路徑 |
+
+程式在 `skill_loader.py`（掃描、目錄）和 `tools.py`（兩個工具）。每次載入都會寫進 log（「選用 Skill：…」、「讀取 Reference：…」），Langfuse 也看得到工具呼叫。
 
 原因：skill 越多，全部放進 prompt 就越貴、越慢，LLM 也越容易搞混。
-第 1 層要寫好 `description`，因為規劃節點只靠它決定要用哪個 skill（跟 tool 的 docstring 是同一個道理）。
+第 1 層要寫好 `description`，要寫成路由條件（什麼時候用、什麼時候不用），因為 LLM 只靠它決定要不要載入（跟 tool 的 docstring 是同一個道理）。
 
 ## 7. 開發里程碑
 

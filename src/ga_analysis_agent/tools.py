@@ -11,7 +11,7 @@ import time
 from google.cloud import bigquery
 from langchain_core.tools import tool
 
-from ga_analysis_agent import config
+from ga_analysis_agent import config, skill_loader
 
 log = logging.getLogger(__name__)
 
@@ -52,4 +52,34 @@ def dry_run(sql: str) -> tuple[int, str]:
     return job.total_bytes_processed or 0, job.statement_type
 
 
-TOOLS = [run_sql]
+@tool
+def load_skill(name: str) -> str:
+    """載入一個分析 Skill 的完整做法（步驟、規則、SQL 範本）。name 是 system prompt 的 Skill 目錄裡的名稱。
+
+    問題符合某個 Skill 的描述時，先載入再開始分析；同一段對話已經載入過就不用再載入。
+    """
+    try:
+        body = skill_loader.skill_body(name)
+    except KeyError:
+        log.warning("找不到 Skill：%s", name)
+        return f"找不到 Skill「{name}」。可以載入的有：{', '.join(skill_loader.SKILLS) or '（沒有）'}"
+    log.info("選用 Skill：%s", name)
+    return body
+
+
+@tool
+def read_reference(name: str) -> str:
+    """讀取一份參考文件，例如指標定義（metrics.md）或指標的 SQL（metrics-sql.md）。name 是檔名。
+
+    要算指標、或 Skill 叫你讀的時候使用；同一段對話已經讀過就不用再讀。
+    """
+    try:
+        text = skill_loader.reference_text(name)
+    except KeyError:
+        log.warning("找不到 Reference：%s", name)
+        return f"找不到「{name}」。可以讀的有：{', '.join(skill_loader.REFERENCES) or '（沒有）'}"
+    log.info("讀取 Reference：%s", name)
+    return text
+
+
+TOOLS = [run_sql, load_skill, read_reference]
