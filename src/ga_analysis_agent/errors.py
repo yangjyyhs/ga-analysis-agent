@@ -66,4 +66,5 @@ def explain(e: Exception) -> ErrorInfo:
 
 def summary(e: Exception) -> str:
     """錯誤訊息的第一行、最多 150 字（原始訊息常常是一整包 JSON）。"""
-    return f"{type(e).__name__}: {str(e).splitlines()[0][:150]}"
+    first_line = (str(e).splitlines() or [""])[0]  # 有些錯誤沒有訊息，例如 TimeoutError()
+    return f"{type(e).__name__}: {first_line[:150]}"

@@ -39,6 +39,11 @@ def test_重試也不會好的錯誤_不要重試(error):
     assert not errors.explain(error).retryable
 
 
+@pytest.mark.parametrize("error", [TimeoutError(), Exception(""), ApiError(503, "第一行\n第二行")])
+def test_錯誤摘要_沒有訊息或多行也不會當掉(error):
+    assert errors.summary(error).startswith(type(error).__name__)
+
+
 def test_從錯誤訊息開頭也認得出狀態碼():
     assert errors.explain(Exception("503 UNAVAILABLE. {...}")).category.startswith("服務暫時無法使用")
 

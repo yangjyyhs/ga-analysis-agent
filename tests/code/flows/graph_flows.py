@@ -11,7 +11,7 @@ from langchain_core.messages import HumanMessage, ToolMessage
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
-from ga_analysis_agent import agent
+from ga_analysis_agent import agent, tools
 from ga_analysis_agent.graph import build_graph
 
 
@@ -236,15 +236,69 @@ def test_LLM暫時故障_重試後使用者還是拿到答案(llm):
     assert fake.calls == 2
 
 
-# ---------- 11. 已知的 bug ----------
+# ---------- 11. 這一題沒完成：撤回這一題，對話回到問之前 ----------
 
-@pytest.mark.xfail(reason="已知 bug：LLM 一直失敗時，這一題的 HumanMessage 已經存進對話紀錄，留下一則沒有回答的問題")
-def test_LLM一直失敗_對話紀錄不應該留下沒有回答的問題(llm):
+def messages_of(thread):
+    return agent.graph.get_state({"configurable": {"thread_id": thread}}).values.get("messages", [])
+
+
+def test_LLM一直失敗_對話紀錄不留下沒有回答的問題(llm):
     llm([ApiError(503)] * 3)
     thread = agent.new_thread_id()
 
     with pytest.raises(ApiError):
         agent.run("11 月有多少使用者？", thread)
 
-    state = agent.graph.get_state({"configurable": {"thread_id": thread}}).values
-    assert state.get("messages", []) == []
+    assert messages_of(thread) == []
+
+
+def test_做到一半失敗_撤回整題_保留前一題_下一題正常(llm, bq):
+    fake = llm([
+        answer("第一題的答案"),
+        calls(("load_skill", {"name": "purchase-funnel"})),  # 第二題：載入 Skill 之後 LLM 掛了
+        *[ApiError(503)] * 3,
+        answer("第三題的答案"),
+    ])
+    thread = agent.new_thread_id()
+    agent.run("第一題", thread)
+
+    with pytest.raises(ApiError):
+        agent.run("第二題", thread)
+    assert [m.content for m in messages_of(thread)] == ["第一題", "第一題的答案"]
+
+    assert agent.run("第三題", thread) == "第三題的答案"
+    assert [m.content for m in fake.received[-1][1:]] == ["第一題", "第一題的答案", "第三題"]
+
+
+def test_問要不要執行時按CtrlC_撤回_不會留下沒有結果的工具呼叫(llm, bq):
+    bq.plan("big", gb=3)
+    fake = llm([sql("SELECT big FROM t"), answer("新問題的答案")])
+    thread = agent.new_thread_id()
+
+    def press_ctrl_c(request):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        agent.run("三個月全部的事件", thread, approve=press_ctrl_c)
+
+    assert messages_of(thread) == []
+    assert agent.run("新問題", thread) == "新問題的答案"
+    assert [m.content for m in fake.received[-1][1:]] == ["新問題"]
+    assert bq.executed == []
+
+
+def test_查詢執行到一半按CtrlC_撤回_下一題正常(llm, bq, monkeypatch):
+    fake = llm([sql("SELECT 1"), answer("新問題的答案")])
+    thread = agent.new_thread_id()
+
+    def slow_query_interrupted(project=None):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(tools.bigquery, "Client", slow_query_interrupted)
+
+    with pytest.raises(KeyboardInterrupt):
+        agent.run("有多少使用者？", thread)
+
+    assert messages_of(thread) == []
+    assert agent.run("新問題", thread) == "新問題的答案"
+    assert len(fake.received[-1]) == 2  # system prompt + 新問題，沒有殘留的工具呼叫
