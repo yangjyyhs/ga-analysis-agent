@@ -27,4 +27,14 @@ build-backend = "uv_build"
 dev = [
     "ipykernel>=7.4.0",
     "langgraph-cli[inmem]>=0.4.44",
+    "pytest>=9.2.0",
 ]
+
+[tool.pytest.ini_options]
+# 測試檔不用 test_ 開頭，檔名直接寫測的是什麼；底線開頭的是共用的小工具，不收集
+python_files = ["[!_]*.py"]
+pythonpath = ["tests/code"]
+# importlib：不同資料夾可以有同名的檔案
+addopts = ["--import-mode=importlib"]
+# 標成「預期會失敗」的測試如果通過了，要報錯，提醒你把標記拿掉
+xfail_strict = true
