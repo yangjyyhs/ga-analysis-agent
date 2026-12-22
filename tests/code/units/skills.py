@@ -7,7 +7,8 @@ from ga_analysis_agent.prompts import SYSTEM_PROMPT
 from ga_analysis_agent.tools import load_skill, read_reference
 
 
-def test_目錄列出Skill和Reference():
+def test_catalog_lists_skills_and_references():
+    """目錄列出Skill和Reference。"""
     catalog = skill_loader.catalog()
 
     assert "- purchase-funnel：" in catalog
@@ -15,23 +16,27 @@ def test_目錄列出Skill和Reference():
     assert "- metrics-sql.md" in catalog
 
 
-def test_目錄放進了system_prompt():
+def test_catalog_is_in_system_prompt():
+    """目錄放進了 system prompt。"""
     assert skill_loader.catalog() in SYSTEM_PROMPT
 
 
-def test_目錄只有名稱和描述_沒有全文():
+def test_catalog_has_no_skill_body():
+    """目錄只有名稱和描述，沒有全文。"""
     body = skill_loader.skill_body("purchase-funnel")
     assert body[:200] not in SYSTEM_PROMPT  # 全文要等 load_skill 才讀
 
 
-def test_載入Skill_拿到全文_不含開頭的name和description():
+def test_load_skill_returns_body_without_frontmatter():
+    """載入Skill，拿到全文，不含開頭的name和description。"""
     body = load_skill.invoke({"name": "purchase-funnel"})
 
     assert not body.startswith("---")
     assert "漏斗" in body
 
 
-def test_載入不存在的Skill_告訴LLM有哪些可以選():
+def test_unknown_skill_lists_available_ones():
+    """載入不存在的Skill，告訴LLM有哪些可以選。"""
     reply = load_skill.invoke({"name": "retention"})
 
     assert "找不到 Skill「retention」" in reply
@@ -39,13 +44,15 @@ def test_載入不存在的Skill_告訴LLM有哪些可以選():
 
 
 @pytest.mark.parametrize("name", ["../../../.env", "../SKILL.md", "/etc/passwd", "metrics"])
-def test_只能讀白名單裡的檔名(name):
+def test_only_whitelisted_references_can_be_read(name):
+    """只能讀白名單裡的檔名。"""
     with pytest.raises(KeyError):
         skill_loader.reference_text(name)
     assert "找不到" in read_reference.invoke({"name": name})
 
 
-def test_SKILL_md少了name_啟動時就報錯(tmp_path, monkeypatch):
+def test_skill_without_name_fails_at_startup(tmp_path, monkeypatch):
+    """SKILL.md 少了 name，啟動時就報錯。"""
     (tmp_path / "broken").mkdir()
     (tmp_path / "broken" / "SKILL.md").write_text("---\ndescription: 沒有名稱\n---\n本文", encoding="utf-8")
     monkeypatch.setattr(skill_loader, "SKILLS_DIR", tmp_path)
@@ -54,7 +61,8 @@ def test_SKILL_md少了name_啟動時就報錯(tmp_path, monkeypatch):
         skill_loader._scan_skills()
 
 
-def test_兩個Skill同名_啟動時就報錯(tmp_path, monkeypatch):
+def test_duplicate_skill_names_fail_at_startup(tmp_path, monkeypatch):
+    """兩個Skill同名，啟動時就報錯。"""
     for folder in ("a", "b"):
         (tmp_path / folder).mkdir()
         (tmp_path / folder / "SKILL.md").write_text("---\nname: same\ndescription: x\n---\n", encoding="utf-8")

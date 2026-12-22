@@ -23,7 +23,8 @@ class ApiError(Exception):
     ApiError(429, "Quota exceeded: requests per minute"),
     TimeoutError("timed out"),
 ])
-def test_暫時性的錯誤_要重試(error):
+def test_temporary_errors_are_retried(error):
+    """暫時性的錯誤，要重試。"""
     assert errors.explain(error).retryable
 
 
@@ -35,16 +36,19 @@ def test_暫時性的錯誤_要重試(error):
     ApiError(429, "Quota exceeded: requests per day"),  # 每日額度，等幾秒也不會好
     Exception("Your credit balance is too low"),
 ])
-def test_重試也不會好的錯誤_不要重試(error):
+def test_permanent_errors_are_not_retried(error):
+    """重試也不會好的錯誤，不要重試。"""
     assert not errors.explain(error).retryable
 
 
 @pytest.mark.parametrize("error", [TimeoutError(), Exception(""), ApiError(503, "第一行\n第二行")])
-def test_錯誤摘要_沒有訊息或多行也不會當掉(error):
+def test_summary_handles_empty_and_multiline_messages(error):
+    """錯誤摘要，沒有訊息或多行也不會當掉。"""
     assert errors.summary(error).startswith(type(error).__name__)
 
 
-def test_從錯誤訊息開頭也認得出狀態碼():
+def test_status_code_is_read_from_message():
+    """從錯誤訊息開頭也認得出狀態碼。"""
     assert errors.explain(Exception("503 UNAVAILABLE. {...}")).category.startswith("服務暫時無法使用")
 
 
@@ -54,14 +58,16 @@ MESSAGES = [HumanMessage("問題")]
 ATTEMPTS = config.LLM_MAX_RETRIES + 1
 
 
-def test_暫時失敗後成功(llm):
+def test_succeeds_after_temporary_failures(llm):
+    """暫時失敗後成功。"""
     fake = llm([ApiError(503), ApiError(503), answer("好了")])
 
     assert nodes._invoke_with_retry(MESSAGES).content == "好了"
     assert fake.calls == 3
 
 
-def test_金鑰錯誤_只試一次就放棄(llm):
+def test_bad_key_gives_up_after_one_try(llm):
+    """金鑰錯誤，只試一次就放棄。"""
     fake = llm([ApiError(401)])
 
     with pytest.raises(ApiError):
@@ -69,7 +75,8 @@ def test_金鑰錯誤_只試一次就放棄(llm):
     assert fake.calls == 1
 
 
-def test_一直失敗_試到上限就放棄(llm):
+def test_keeps_failing_gives_up_at_limit(llm):
+    """一直失敗，試到上限就放棄。"""
     fake = llm([ApiError(503)] * ATTEMPTS)
 
     with pytest.raises(ApiError):

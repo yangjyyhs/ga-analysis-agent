@@ -1,7 +1,7 @@
 # 常用指令。第一次使用直接 make start，缺什麼設定會一步一步問你。
 
 .DEFAULT_GOAL := help
-.PHONY: help start setup check lint studio code code-units code-flows
+.PHONY: help start setup check lint studio code code-units code-flows metrics-sql
 
 help: ## 列出所有指令
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  make %-12s %s\n", $$1, $$2}'
@@ -28,6 +28,9 @@ code-units: .venv ## 只測單一函式：SQL 關卡、路由、重試、Skill �
 
 code-flows: .venv ## 只測整張圖的流程：ReAct 迴圈、擋下、暫停同意、多輪記憶
 	@uv run pytest tests/code/flows
+
+metrics-sql: .venv ## 檢查 metrics-sql.md：A dry run 都通過、B 數字跟確認過的一樣（連 BigQuery，用一點免費額度）
+	@uv run pytest tests/metrics_sql
 
 studio: .venv ## 用 LangGraph Studio 看圖和每一步的 State
 	@uv run langgraph dev

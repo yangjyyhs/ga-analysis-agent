@@ -54,7 +54,8 @@ def tool_results(messages):
 
 # ---------- 1. 直接回答 ----------
 
-def test_不用工具_直接回答(llm):
+def test_answers_directly_without_tools(llm):
+    """不用工具，直接回答。"""
     fake = llm([answer("11 月有 79,421 位使用者")])
 
     run = Run().ask("你好")
@@ -66,7 +67,8 @@ def test_不用工具_直接回答(llm):
 
 # ---------- 2. ReAct 迴圈 ----------
 
-def test_ReAct迴圈_載入Skill_讀Reference_查詢_回答(llm, bq):
+def test_react_loop_skill_reference_query_answer(llm, bq):
+    """ReAct迴圈，載入Skill，讀Reference，查詢，回答。"""
     fake = llm([
         calls(("load_skill", {"name": "purchase-funnel"})),
         calls(("read_reference", {"name": "metrics.md"})),
@@ -87,7 +89,8 @@ def test_ReAct迴圈_載入Skill_讀Reference_查詢_回答(llm, bq):
 
 # ---------- 3. 擋下 DELETE ----------
 
-def test_要求刪資料_在本機擋下_回LLM說明(llm, bq):
+def test_delete_request_blocked_and_explained(llm, bq):
+    """要求刪資料，在本機擋下，回LLM說明。"""
     fake = llm([sql("DELETE FROM t WHERE true"), answer("抱歉，我只能查詢資料")])
 
     run = Run().ask("幫我刪掉 11 月的資料")
@@ -100,7 +103,8 @@ def test_要求刪資料_在本機擋下_回LLM說明(llm, bq):
 
 # ---------- 4. SQL 寫錯，自己修正 ----------
 
-def test_SQL寫錯_LLM看到錯誤後修正_只執行修正後的(llm, bq):
+def test_bad_sql_fixed_by_llm_only_fix_runs(llm, bq):
+    """SQL寫錯，LLM看到錯誤後修正，只執行修正後的。"""
     bq.plan("usr", error="Unrecognized name: usr")
     fake = llm([sql("SELECT usr FROM t"), sql("SELECT user_pseudo_id FROM t"), answer("好了")])
 
@@ -113,7 +117,8 @@ def test_SQL寫錯_LLM看到錯誤後修正_只執行修正後的(llm, bq):
 
 # ---------- 5、6. 超過 2 GB ----------
 
-def test_超過門檻_暫停問使用者_同意就執行(llm, bq):
+def test_over_threshold_pauses_and_runs_when_approved(llm, bq):
+    """超過門檻，暫停問使用者，同意就執行。"""
     bq.plan("big", gb=3)
     llm([sql("SELECT big FROM t"), answer("好了")])
 
@@ -132,7 +137,8 @@ def test_超過門檻_暫停問使用者_同意就執行(llm, bq):
     assert run.path == ["llm", "check_sql", "tools", "llm"]
 
 
-def test_超過門檻_使用者不同意_不執行_LLM收到原因(llm, bq):
+def test_over_threshold_rejected_not_run_llm_told(llm, bq):
+    """超過門檻，使用者不同意，不執行，LLM收到原因。"""
     bq.plan("big", gb=3)
     fake = llm([sql("SELECT big FROM t"), answer("那我縮小範圍")])
 
@@ -146,7 +152,8 @@ def test_超過門檻_使用者不同意_不執行_LLM收到原因(llm, bq):
 
 # ---------- 7. 同一批有好有壞 ----------
 
-def test_同一批有SELECT也有DELETE_兩條都不執行_都有回覆(llm, bq):
+def test_mixed_select_delete_batch_runs_neither(llm, bq):
+    """同一批有SELECT也有DELETE，兩條都不執行，都有回覆。"""
     llm([
         calls(("run_sql", {"sql": "SELECT 1"}), ("run_sql", {"sql": "DELETE FROM t WHERE true"})),
         answer("只能查詢"),
@@ -160,7 +167,8 @@ def test_同一批有SELECT也有DELETE_兩條都不執行_都有回覆(llm, bq)
 
 # ---------- 8. 多輪記憶 ----------
 
-def test_同一段對話_第二題看得到第一題(llm, monkeypatch):
+def test_same_thread_remembers_previous_turn(llm, monkeypatch):
+    """同一段對話，第二題看得到第一題。"""
     fake = llm([answer("11 月有 79,421 位"), answer("比 12 月少")])
     thread = agent.new_thread_id()
 
@@ -172,7 +180,8 @@ def test_同一段對話_第二題看得到第一題(llm, monkeypatch):
     assert "11 月有 79,421 位" in second_call
 
 
-def test_清除對話之後_就看不到之前的內容(llm):
+def test_cleared_thread_forgets_history(llm):
+    """清除對話之後，就看不到之前的內容。"""
     fake = llm([answer("第一題的答案"), answer("新對話的答案")])
     thread = agent.new_thread_id()
 
@@ -183,7 +192,8 @@ def test_清除對話之後_就看不到之前的內容(llm):
     assert "第一題" not in [m.content for m in fake.received[1]]
 
 
-def test_不同對話_互相看不到(llm):
+def test_separate_threads_are_isolated(llm):
+    """不同對話，互相看不到。"""
     fake = llm([answer("A 的答案"), answer("B 的答案")])
 
     agent.run("A 的問題", agent.new_thread_id())
@@ -199,7 +209,8 @@ def test_不同對話_互相看不到(llm):
     (lambda request: False, False),
     (None, False),  # 沒有給 approve（例如測試、Studio）→ 一律當作不同意，比較安全
 ])
-def test_run_用approve決定要不要執行大查詢(llm, bq, approve, executed):
+def test_run_uses_approve_for_big_queries(llm, bq, approve, executed):
+    """run，用approve決定要不要執行大查詢。"""
     bq.plan("big", gb=3)
     llm([sql("SELECT big FROM t"), answer("好了")])
 
@@ -209,7 +220,8 @@ def test_run_用approve決定要不要執行大查詢(llm, bq, approve, executed
     assert (bq.executed == ["SELECT big FROM t"]) is executed
 
 
-def test_approve收到要問使用者的內容(llm, bq):
+def test_approve_receives_the_request(llm, bq):
+    """approve收到要問使用者的內容。"""
     bq.plan("big", gb=3)
     llm([sql("SELECT big FROM t"), answer("好了")])
     asked = []
@@ -229,7 +241,8 @@ class ApiError(Exception):
         self.status_code = status_code
 
 
-def test_LLM暫時故障_重試後使用者還是拿到答案(llm):
+def test_temporary_llm_failure_still_answers(llm):
+    """LLM暫時故障，重試後使用者還是拿到答案。"""
     fake = llm([ApiError(503), answer("好了")])
 
     assert agent.run("11 月有多少使用者？", agent.new_thread_id()) == "好了"
@@ -242,7 +255,8 @@ def messages_of(thread):
     return agent.graph.get_state({"configurable": {"thread_id": thread}}).values.get("messages", [])
 
 
-def test_LLM一直失敗_對話紀錄不留下沒有回答的問題(llm):
+def test_llm_keeps_failing_leaves_no_unanswered_question(llm):
+    """LLM一直失敗，對話紀錄不留下沒有回答的問題。"""
     llm([ApiError(503)] * 3)
     thread = agent.new_thread_id()
 
@@ -252,7 +266,8 @@ def test_LLM一直失敗_對話紀錄不留下沒有回答的問題(llm):
     assert messages_of(thread) == []
 
 
-def test_做到一半失敗_撤回整題_保留前一題_下一題正常(llm, bq):
+def test_failure_midway_undoes_turn_keeps_previous(llm, bq):
+    """做到一半失敗，撤回整題，保留前一題，下一題正常。"""
     fake = llm([
         answer("第一題的答案"),
         calls(("load_skill", {"name": "purchase-funnel"})),  # 第二題：載入 Skill 之後 LLM 掛了
@@ -270,7 +285,8 @@ def test_做到一半失敗_撤回整題_保留前一題_下一題正常(llm, bq
     assert [m.content for m in fake.received[-1][1:]] == ["第一題", "第一題的答案", "第三題"]
 
 
-def test_問要不要執行時按CtrlC_撤回_不會留下沒有結果的工具呼叫(llm, bq):
+def test_ctrl_c_at_approval_leaves_no_orphan_tool_call(llm, bq):
+    """問要不要執行時按CtrlC，撤回，不會留下沒有結果的工具呼叫。"""
     bq.plan("big", gb=3)
     fake = llm([sql("SELECT big FROM t"), answer("新問題的答案")])
     thread = agent.new_thread_id()
@@ -287,7 +303,8 @@ def test_問要不要執行時按CtrlC_撤回_不會留下沒有結果的工具�
     assert bq.executed == []
 
 
-def test_查詢執行到一半按CtrlC_撤回_下一題正常(llm, bq, monkeypatch):
+def test_ctrl_c_during_query_undoes_turn(llm, bq, monkeypatch):
+    """查詢執行到一半按CtrlC，撤回，下一題正常。"""
     fake = llm([sql("SELECT 1"), answer("新問題的答案")])
     thread = agent.new_thread_id()
 

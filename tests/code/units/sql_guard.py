@@ -14,7 +14,8 @@ from ga_analysis_agent import nodes
     "SELECT 1 UNION ALL SELECT 2",
     "SELECT 'delete' AS word",  # 字串裡有 delete 這個字，不能誤擋
 ])
-def test_查詢語句可以通過(query):
+def test_select_queries_pass(query):
+    """查詢語句可以通過。"""
     assert nodes._not_select_reason(query) is None
 
 
@@ -26,7 +27,8 @@ def test_查詢語句可以通過(query):
     ("SELECT 1; DROP TABLE t", "2 條"),  # SELECT 開頭，後面偷接一條
     ("SELECT * FROM (", "看不懂"),
 ])
-def test_不是單一條查詢就擋下(query, reason):
+def test_non_single_select_is_blocked(query, reason):
+    """不是單一條查詢就擋下。"""
     assert reason in nodes._not_select_reason(query)
 
 
@@ -36,7 +38,8 @@ def state_with(message):
     return {"messages": [HumanMessage("問題"), message]}
 
 
-def test_DELETE_在本機就擋下_不會送到BigQuery(bq):
+def test_delete_blocked_locally_without_bigquery(bq):
+    """DELETE，在本機就擋下，不會送到BigQuery。"""
     result = nodes.check_sql_node(state_with(sql("DELETE FROM t WHERE true")))
 
     assert bq.dry_runs == []  # 根本沒有送出去
@@ -44,7 +47,8 @@ def test_DELETE_在本機就擋下_不會送到BigQuery(bq):
     assert "只能執行單一條 SELECT" in result["messages"][0].content
 
 
-def test_dry_run_失敗_把錯誤原因交給LLM(bq):
+def test_dry_run_error_is_passed_to_llm(bq):
+    """dry run 失敗，把錯誤原因交給 LLM。"""
     bq.plan("usr", error="Unrecognized name: usr at [1:8]")
 
     result = nodes.check_sql_node(state_with(sql("SELECT usr FROM t")))
@@ -55,7 +59,8 @@ def test_dry_run_失敗_把錯誤原因交給LLM(bq):
     assert "googleapis.com" not in message  # 網址、專案 ID 這些雜訊不送給 LLM
 
 
-def test_dry_run_回報不是SELECT_也擋下(bq):
+def test_dry_run_non_select_is_blocked(bq):
+    """dry run 回報不是 SELECT，也擋下。"""
     bq.plan("sneaky", kind="DELETE")  # 萬一第 1 關漏掉，BigQuery 的判斷是最後一道防線
 
     result = nodes.check_sql_node(state_with(sql("SELECT sneaky FROM t")))
@@ -64,14 +69,16 @@ def test_dry_run_回報不是SELECT_也擋下(bq):
     assert "DELETE" in result["messages"][0].content
 
 
-def test_沒超過門檻_不加訊息_直接放行(bq):
+def test_under_threshold_passes_without_messages(bq):
+    """沒超過門檻，不加訊息，直接放行。"""
     result = nodes.check_sql_node(state_with(sql("SELECT 1")))
 
     assert "messages" not in result  # 沒有新訊息 → after_check 會送去 tools 執行
     assert result["sql_check"]["result"] == "under_threshold"
 
 
-def test_同一批有一條被擋_每個呼叫都要回覆(bq):
+def test_one_blocked_in_batch_replies_to_all(bq):
+    """同一批有一條被擋，每個呼叫都要回覆。"""
     message = calls(("run_sql", {"sql": "SELECT 1"}), ("run_sql", {"sql": "DELETE FROM t WHERE true"}))
 
     result = nodes.check_sql_node(state_with(message))
@@ -82,7 +89,8 @@ def test_同一批有一條被擋_每個呼叫都要回覆(bq):
     assert "只能執行單一條 SELECT" in replies["call_2"]
 
 
-def test_掃描量是整批加總後跟門檻比(bq, monkeypatch):
+def test_batch_bytes_are_summed_for_threshold(bq, monkeypatch):
+    """掃描量是整批加總後跟門檻比。"""
     bq.plan("big", gb=1.5)  # 每條 1.5 GB，單獨看都沒超過 2 GB
     asked = []
     monkeypatch.setattr(nodes, "interrupt", lambda request: asked.append(request) or True)
@@ -95,7 +103,8 @@ def test_掃描量是整批加總後跟門檻比(bq, monkeypatch):
     assert result["sql_check"]["result"] == "approved_by_user"
 
 
-def test_使用者不同意_回覆LLM請它改寫(bq, monkeypatch):
+def test_user_rejects_llm_is_asked_to_rewrite(bq, monkeypatch):
+    """使用者不同意，回覆LLM請它改寫。"""
     bq.plan("big", gb=3)
     monkeypatch.setattr(nodes, "interrupt", lambda request: False)
 

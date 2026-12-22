@@ -13,37 +13,44 @@ def state_with(*messages):
 
 # ---------- route：LLM 回覆後 ----------
 
-def test_沒有要用工具_結束():
+def test_no_tool_call_ends():
+    """沒有要用工具，結束。"""
     assert nodes.route(state_with(answer("答案"))) == END
 
 
-def test_要執行SQL_先去檢查():
+def test_run_sql_goes_to_check():
+    """要執行SQL，先去檢查。"""
     assert nodes.route(state_with(sql("SELECT 1"))) == "check_sql"
 
 
-def test_其他工具_直接執行():
+def test_other_tools_run_directly():
+    """其他工具，直接執行。"""
     assert nodes.route(state_with(calls(("load_skill", {"name": "purchase-funnel"})))) == "tools"
 
 
-def test_SQL和其他工具一起出現_還是要先檢查():
+def test_sql_with_other_tools_still_checked():
+    """SQL和其他工具一起出現，還是要先檢查。"""
     message = calls(("load_skill", {"name": "purchase-funnel"}), ("run_sql", {"sql": "SELECT 1"}))
     assert nodes.route(state_with(message)) == "check_sql"
 
 
 # ---------- after_check：check_sql 之後 ----------
 
-def test_檢查回了訊息_代表被擋下_回LLM():
+def test_blocked_check_goes_back_to_llm():
+    """檢查回了訊息，代表被擋下，回LLM。"""
     blocked = ToolMessage("已擋下", tool_call_id="call_1")
     assert nodes.after_check(state_with(sql("DELETE FROM t"), blocked)) == "llm"
 
 
-def test_檢查沒回訊息_代表通過_去執行():
+def test_passed_check_goes_to_tools():
+    """檢查沒回訊息，代表通過，去執行。"""
     assert nodes.after_check(state_with(sql("SELECT 1"))) == "tools"
 
 
 # ---------- _reply_to_all：每個呼叫都要回覆 ----------
 
-def test_每個工具呼叫都有一則回覆():
+def test_every_tool_call_gets_a_reply():
+    """每個工具呼叫都有一則回覆。"""
     message = calls(("run_sql", {"sql": "a"}), ("run_sql", {"sql": "b"}), ("load_skill", {"name": "c"}))
 
     replies = nodes._reply_to_all(message, {"call_2": "特別的回覆"}, "預設回覆")
@@ -54,7 +61,8 @@ def test_每個工具呼叫都有一則回覆():
 
 # ---------- tools_node ----------
 
-def test_執行每個工具_結果對上呼叫的id():
+def test_tool_results_match_call_ids():
+    """執行每個工具，結果對上呼叫的id。"""
     message = calls(
         ("load_skill", {"name": "purchase-funnel"}),
         ("read_reference", {"name": "metrics.md"}),
@@ -68,7 +76,8 @@ def test_執行每個工具_結果對上呼叫的id():
     assert "指標" in replies[1].content
 
 
-def test_run_sql_回傳前幾筆和總筆數(bq):
+def test_run_sql_returns_first_rows_and_total(bq):
+    """run_sql 回傳前幾筆和總筆數。"""
     bq.rows = [{"users": n} for n in range(30)]
 
     result = nodes.tools_node(state_with(sql("SELECT users FROM t")))
